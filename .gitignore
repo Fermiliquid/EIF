@@ -1,0 +1,9 @@
+data/
+logs/
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+*.log
+*.parquet
+.DS_Store

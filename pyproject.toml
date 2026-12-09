@@ -1,0 +1,51 @@
+
+[project]
+name = "enhanced-index-funds"
+version = "0.1.0"
+description = "A-share enhanced index fund research: L2 data, feature engineering, time-series prediction, and backtesting"
+requires-python = ">=3.10,<3.13"
+
+dependencies = [
+    # Numerical computing
+    "numpy>=1.26,<3",
+    "scipy>=1.13",
+    "pandas>=2.2",
+    "numba>=0.60",
+    # Large-scale data processing and storage
+    "pyarrow>=18.0",
+    "polars>=1.15",
+    "duckdb>=1.1",
+    # Statistics and machine learning
+    "scikit-learn>=1.5",
+    "statsmodels>=0.14",
+    "torch>=2.4",
+    # Visualization
+    "matplotlib>=3.9",
+    "seaborn>=0.13",
+    "plotly>=5.24",
+    # Experiment tracking and utilities
+    "tqdm>=4.66",
+    "pyyaml>=6.0",
+    "joblib>=1.4",
+    "tensorboard>=2.18",
+    "huggingface-hub>=2.4.0",
+]
+
+[dependency-groups]
+data = [
+    "akshare>=1.18.88",
+    "tushare>=1.4.29",
+]
+dev = [
+    "ipykernel>=6.29",
+    "jupyterlab>=4.2",
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
