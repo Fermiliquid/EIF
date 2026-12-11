@@ -92,7 +92,7 @@ def audit_panel(
             "p99": float(p99),
         })
 
-    feature_audit = pd.Dataframe(rows)
+    feature_audit = pd.DataFrame(rows)
     return yearly, feature_audit, market_constancy
 
 
@@ -166,7 +166,7 @@ def compute_daily_ic(
     min_stocks: int = 30,
     show_prograss: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Compute daily cross-sectional Pearson IC, Spearman Rank IC, and valid pair counts."""
+    """Compute daily cross-sectional Pearson IC, Spearman Rank IC, and valid pair counts for all input features."""
     feature_ids = list(feature_ids)
     n_features = len(feature_ids)
 
@@ -221,6 +221,73 @@ def compute_daily_ic(
     return pearson_df, rank_df, count_df
 
 
+def summarize_ic(
+    pearson_df: pd.DataFrame,
+    rank_df: pd.DataFrame,
+    count_df: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize daily Pearson and Rank IC series into mean, std, ICIR, and hit rate."""
+    registry = FeatureRegistry()
+    rows = []
+
+    for fid in rank_df.columns: 
+        spec = registry.get(fid)  # return the feature object with meta data
+        p = pearson_df[fid].dropna()
+        r = rank_df[fid].dropna()
+        valid_counts = count_df.loc[r.index, fid]
+
+        p_mean = float(p.mean()) if len(p) else np.nan
+        p_std = float(p.std(ddof=1)) if len(p) > 1 else np.nan
+        p_icir = p_mean / p_std if p_std and p_std > 0 else np.nan 
+
+        r_mean = float(r.mean()) if len(r) else np.nan 
+        r_std = float(r.std(ddof=1)) if len(r) > 1 else np.nan 
+        r_icir = r_mean / r_std if r_std and r_std > 0 else np.nan 
+
+
+        rows.append({
+                "feature_id": fid,
+                "family": spec.family,
+                "name": spec.name,
+                "valid_days": len(r),
+                "avg_stocks": float(valid_counts.mean()) if len(valid_counts) else np.nan,
+                "rank_ic_mean": r_mean,
+                "rank_ic_std": r_std,
+                "rank_icir": r_icir,
+                "rank_icir_ann": r_icir * np.sqrt(252),
+                "rank_pos_pct": 100.0 * float((r > 0).mean()) if len(r) else np.nan, 
+                "pearson_ic_mean": p_mean,
+                "pearson_ic_std": p_std,
+                "pearson_icir": p_icir,                   # unannualized daily ICIR
+                "pearson_icir_ann": p_icir * np.sqrt(252),
+                "pearson_pos_pct": 100.0 * float((p > 0).mean()) if len(p) else np.nan,
+            })
+
+    # Contains the meta data and summary of different features' ic and icir
+    # the daily ic is not included
+    summary = pd.DataFrame(rows)
+    return summary.sort_values("rank_icir", key=np.abs, ascending=False).reset_index(drop=True)
+
+
+
+
+
+def summarize_ic_by_year(ic_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Compute yearly mean IC and yearly daily ICIR (features x years)."""
+    years = ic_df.index // 10000
+    grouped = ic_df.groupby(years)
+    yearly_mean = grouped.mean().T
+    yearly_std = grouped.std(ddof=1).T
+    yearly_icir = yearly_mean / yearly_std
+    return yearly_mean, yearly_icir
+
+
+
+
+
+
+
+
 """if __name__ == "__main__":
 
     ROOT = Path(__file__).resolve().parents[2]
@@ -238,191 +305,5 @@ def compute_daily_ic(
     print(y_next.head(20))
     print(y_next.tail(20))"""
 
-if __name__ == "__main__":
-    import matplotlib.dates as mdates
-    import matplotlib.pyplot as plt
-
-    ROOT = Path(__file__).resolve().parents[2]
-    path_data = ROOT / "data/features/v1/features_all.parquet"
-
-    data = pd.read_parquet(path_data)
-    data = attach_next_session_return(data)
-    data = data[(data["date"] > 20170103) & (data["next_date"] > 0)]
-
-    # 1. Compute daily cross-sectional Rank IC across all stock-varying features
-    _, rank_df, count_df = compute_daily_ic(
-        data,
-        feature_ids=STOCK_FEATURE_IDS,
-        target_col="y_next",
-        min_stocks=30,
-        show_prograss=True,
-    )
-
-    # 2. Quick console summary ranked by |ICIR|
-    registry = FeatureRegistry()
-    mean_ic = rank_df.mean()
-    std_ic = rank_df.std(ddof=1)
-    icir = mean_ic / std_ic
-    summary = pd.DataFrame({
-        "name": [registry.get(fid).name for fid in rank_df.columns],
-        "mean_rank_ic": mean_ic,
-        "std_rank_ic": std_ic,
-        "icir": icir,
-        "win_rate": (rank_df > 0).mean(),
-        "avg_stocks": count_df.mean(),
-    }).sort_values("icir", key=np.abs, ascending=False)
-
-    print("\n=== Top 12 Features by |Rank ICIR| ===")
-    print(summary.head(12).to_string(float_format=lambda x: f"{x:+.4f}"))
-
-    # 3. Configure Cambria Math typography & publication-grade aesthetics
-    plt.rcParams.update({
-        "font.family": "serif",
-        "font.serif": ["Cambria Math", "Cambria", "Times New Roman", "DejaVu Serif"],
-        "mathtext.fontset": "custom",
-        "mathtext.rm": "Cambria Math",
-        "mathtext.it": "Cambria Math:italic",
-        "mathtext.bf": "Cambria Math:bold",
-        "axes.unicode_minus": False,
-        "axes.edgecolor": "#333333",
-        "axes.linewidth": 0.8,
-        "xtick.color": "#222222",
-        "ytick.color": "#222222",
-    })
-
-    dates = pd.to_datetime(rank_df.index.astype(str), format="%Y%m%d")
-    cum_ic = rank_df.fillna(0.0).cumsum()
-    roll_ic = rank_df.rolling(window=60, min_periods=20).mean()
-
-    # Highlight top 5 positive and top 3 negative ICIR features; render all 46 curves
-    top_pos = icir.nlargest(5).index.tolist()
-    top_neg = icir.nsmallest(3).index.tolist()
-    featured_ids = top_pos + top_neg
-
-    palette = [
-        "#0B4F6C",  # Deep Navy
-        "#1B998B",  # Jade Teal
-        "#2E86AB",  # Steel Blue
-        "#4EA8DE",  # Cerulean
-        "#3A7D44",  # Forest Green
-        "#B2182B",  # Crimson
-        "#D95F02",  # Burnt Orange
-        "#7570B3",  # Muted Indigo
-    ]
-    color_map = dict(zip(featured_ids, palette))
-
-    fig, (ax1, ax2) = plt.subplots(
-        2, 1,
-        figsize=(14.5, 9.8),
-        sharex=True,
-        gridspec_kw={"height_ratios": [1.3, 1.0], "hspace": 0.22},
-        facecolor="white",
-    )
-
-    for ax in (ax1, ax2):
-        ax.set_facecolor("#FCFCFD")
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.grid(True, which="major", linestyle="--", linewidth=0.6, color="#D8DEE4", alpha=0.8)
-        ax.axhline(0.0, color="#2B2D42", linestyle=":", linewidth=1.0, zorder=2)
-
-    # --- Panel A: Cumulative Rank IC curve for every feature ---
-    for fid in rank_df.columns:
-        if fid not in color_map:
-            ax1.plot(
-                dates, cum_ic[fid],
-                color="#8D99AE", alpha=0.28, linewidth=0.85, zorder=1
-            )
-
-    end_positions = []
-    for fid in featured_ids:
-        c = color_map[fid]
-        label = f"{fid} ({registry.get(fid).name[:18]}) | ICIR={icir[fid]:+.2f}"
-        ax1.plot(
-            dates, cum_ic[fid],
-            color=c, alpha=0.95, linewidth=1.9, label=label, zorder=4
-        )
-        ax1.scatter(dates[-1], cum_ic[fid].iloc[-1], color=c, s=18, zorder=5)
-        end_positions.append((cum_ic[fid].iloc[-1], fid, c))
-
-    # Direct right-margin labels with minimum vertical spacing to avoid overlap
-    end_positions.sort(key=lambda item: item[0])
-    y_span = cum_ic.max().max() - cum_ic.min().min()
-    min_gap = max(y_span * 0.032, 0.15)
-    adjusted_y = []
-    for y_val, _, _ in end_positions:
-        if adjusted_y and y_val - adjusted_y[-1] < min_gap:
-            y_val = adjusted_y[-1] + min_gap
-        adjusted_y.append(y_val)
-
-    x_pad = dates[-1] + pd.Timedelta(days=18)
-    for (orig_y, fid, c), text_y in zip(end_positions, adjusted_y):
-        ax1.annotate(
-            f"{fid} ({icir[fid]:+.2f})",
-            xy=(dates[-1], orig_y),
-            xytext=(x_pad, text_y),
-            fontsize=8.5,
-            fontweight="bold",
-            color=c,
-            va="center",
-            arrowprops=dict(arrowstyle="-", color=c, lw=0.6, alpha=0.6),
-            annotation_clip=False,
-        )
-
-    ax1.set_title(
-        f"Cross-Sectional Feature Rank IC Across Time ($N = {len(rank_df.columns)}$ Stock Features)",
-        fontsize=14.5, fontweight="bold", pad=14, color="#111111"
-    )
-    ax1.set_ylabel(r"Cumulative Rank $\mathrm{IC}$ ($\sum \mathrm{IC}_t$)", fontsize=11.5, color="#111111")
-    ax1.legend(
-        loc="upper left",
-        ncol=2,
-        frameon=True,
-        facecolor="white",
-        edgecolor="#E0E4E8",
-        framealpha=0.92,
-        fontsize=8.3,
-        title="Highlighted Top / Bottom ICIR Curves (All 46 Features Plotted)",
-        title_fontsize=8.8,
-    )
-
-    # --- Panel B: 60-Session Rolling Mean Rank IC curve for every feature ---
-    q25 = roll_ic.quantile(0.25, axis=1)
-    q75 = roll_ic.quantile(0.75, axis=1)
-    ax2.fill_between(
-        dates, q25, q75,
-        color="#8D99AE", alpha=0.16, label="Cross-Feature IQR (25th–75th pct)", zorder=1
-    )
-
-    for fid in rank_df.columns:
-        if fid not in color_map:
-            ax2.plot(
-                dates, roll_ic[fid],
-                color="#8D99AE", alpha=0.22, linewidth=0.75, zorder=2
-            )
-
-    for fid in featured_ids:
-        ax2.plot(
-            dates, roll_ic[fid],
-            color=color_map[fid], alpha=0.90, linewidth=1.45, zorder=4
-        )
-
-    ax2.set_ylabel(r"60-Day Rolling Mean $\mathrm{IC}$", fontsize=11.5, color="#111111")
-    ax2.set_xlabel("Trading Date", fontsize=11.5, labelpad=8, color="#111111")
-    ax2.legend(loc="upper left", frameon=True, facecolor="white", edgecolor="#E0E4E8", fontsize=8.5)
-
-    # Clean date ticks and right margin headroom for direct annotations
-    ax2.xaxis.set_major_locator(mdates.YearLocator())
-    ax2.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
-    ax2.xaxis.set_minor_locator(mdates.MonthLocator(bymonth=[4, 7, 10]))
-    ax1.set_xlim(dates[0], dates[-1] + pd.Timedelta(days=190))
-
-    fig.subplots_adjust(left=0.065, right=0.90, top=0.93, bottom=0.07)
-
-    out_path = ROOT / "reports/feature_ic_across_time.png"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path, dpi=400, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    print(f"\nSaved 500-DPI IC curve figure to: {out_path}")
 
 
