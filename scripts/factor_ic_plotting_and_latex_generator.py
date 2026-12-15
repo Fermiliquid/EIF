@@ -1,8 +1,10 @@
-"""Generate discovery-period IC/ICIR diagnostic figures and compact LaTeX cards.
+"""Generate non-overlapping H-day discovery IC/ICIR summaries, figures, and LaTeX cards.
 
-Reads outputs produced by scripts/run_factor_ic.py under reports/factor_analysis/,
-saves 350-DPI PNG figures under reports/factor_analysis/fig/, and writes a
-compact two-column card LaTeX section to reports/factor_analysis/factor_ic_section.tex.
+Reads daily IC parquet outputs produced by scripts/run_factor_ic.py under
+reports/factor_analysis/h{HORIZON}/, subsamples strictly non-overlapping H-session
+periods (every H-th trading day), saves non-overlapping CSV summaries and 350-DPI
+PNG figures under reports/factor_analysis/h{HORIZON}/fig/, and writes a compact
+two-column LaTeX card section to reports/factor_analysis/h{HORIZON}/factor_ic_section.tex.
 """
 from __future__ import annotations
 
@@ -19,14 +21,30 @@ from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
-REPORT_DIR = ROOT / "reports/factor_analysis"
+
+def find_project_root(start: Path) -> Path:
+    """Locate repo root by searching upward for pyproject.toml."""
+    for parent in (start, *start.parents):
+        if (parent / "pyproject.toml").exists():
+            return parent
+    return start.parents[1]
+
+
+HORIZON = 10
+OFFSET = 0  # Starting phase in [0, HORIZON - 1] for non-overlapping subsampling
+ROLLING_PERIODS = 12  # 12 non-overlapping 10-day periods = 120 trading days (~6 months)
+MIN_ROLLING_PERIODS = 4
+TOP_K = 15
+DPI = 350
+
+ROOT = find_project_root(Path(__file__).resolve().parent)
+REPORT_DIR = ROOT / f"reports/factor_analysis/h{HORIZON}"
 FIG_DIR = REPORT_DIR / "fig"
 TEX_PATH = REPORT_DIR / "factor_ic_section.tex"
 
-DPI = 350
-ROLLING_WINDOW = 60
-TOP_K = 15
+# Folder path emitted inside \includegraphics in the generated LaTeX file.
+# Change to "./fig" if you replace your local ./fig/ directory directly.
+LATEX_FIG_PREFIX = f"./fig/h{HORIZON}"
 
 # Mathematical definitions for the 46 stock-varying features.
 FEATURE_FORMULAS: dict[str, str] = {
@@ -79,13 +97,8 @@ FEATURE_FORMULAS: dict[str, str] = {
 }
 
 # Optional per-feature research notes preserved across LaTeX regenerations.
-FEATURE_NOTES: dict[str, str] = {
-    "F04": (
-        "Opposite signs of Pearson IC and Rank IC signal an outlier effect "
-        "(tail-dominated sign flip: extreme-mover reversal overriding "
-        "broad-market continuation)."
-    ),
-}
+# Add H=10 notes after inspecting the generated summary (e.g. "F04": "...").
+FEATURE_NOTES: dict[str, str] = {}
 
 # 15 distinct high-contrast colors for the overall summary figure.
 TOP15_COLORS = [
@@ -121,6 +134,73 @@ def configure_style() -> None:
     })
 
 
+def summarize_nonoverlap(
+    pearson_no: pd.DataFrame,
+    rank_no: pd.DataFrame,
+    count_no: pd.DataFrame | None,
+    meta_df: pd.DataFrame,
+    horizon: int,
+) -> pd.DataFrame:
+    """Compute summary metrics strictly from the non-overlapping H-day IC series."""
+    meta = meta_df.set_index("feature_id")
+    ann_factor = float(np.sqrt(252.0 / horizon))
+    rows = []
+
+    for fid in rank_no.columns:
+        r = rank_no[fid].dropna()
+        p = pearson_no[fid].dropna()
+
+        r_mean = float(r.mean()) if len(r) else np.nan
+        r_std = float(r.std(ddof=1)) if len(r) > 1 else np.nan
+        r_icir = r_mean / r_std if r_std and r_std > 0 else np.nan
+
+        p_mean = float(p.mean()) if len(p) else np.nan
+        p_std = float(p.std(ddof=1)) if len(p) > 1 else np.nan
+        p_icir = p_mean / p_std if p_std and p_std > 0 else np.nan
+
+        avg_stocks = (
+            float(count_no.loc[r.index, fid].mean())
+            if count_no is not None and len(r)
+            else np.nan
+        )
+
+        rows.append({
+            "feature_id": fid,
+            "family": str(meta.loc[fid, "family"]) if fid in meta.index else "",
+            "name": str(meta.loc[fid, "name"]) if fid in meta.index else fid,
+            "horizon": horizon,
+            "valid_periods": len(r),
+            "avg_stocks": avg_stocks,
+            "rank_ic_mean": r_mean,
+            "rank_ic_std": r_std,
+            "rank_icir": r_icir,                   # per-H-day non-overlapping ICIR
+            "rank_icir_ann": r_icir * ann_factor,  # annualized ICIR = ICIR * sqrt(252/H)
+            "rank_pos_pct": 100.0 * float((r > 0).mean()) if len(r) else np.nan,
+            "pearson_ic_mean": p_mean,
+            "pearson_ic_std": p_std,
+            "pearson_icir": p_icir,
+            "pearson_icir_ann": p_icir * ann_factor,
+            "pearson_pos_pct": 100.0 * float((p > 0).mean()) if len(p) else np.nan,
+        })
+
+    summary = pd.DataFrame(rows)
+    return summary.sort_values("rank_icir", key=np.abs, ascending=False).reset_index(drop=True)
+
+
+def summarize_nonoverlap_by_year(ic_no: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Compute yearly non-overlapping mean IC and per-period ICIR (features x years)."""
+    years = ic_no.index // 10000
+    grouped = ic_no.groupby(years)
+    yearly_mean = grouped.mean().T
+    yearly_std = grouped.std(ddof=1).T
+    yearly_icir = yearly_mean / yearly_std
+    return yearly_mean, yearly_icir
+
+
+def _fmt(val: float, spec: str) -> str:
+    return "N/A" if not np.isfinite(val) else format(val, spec)
+
+
 def _pad_lower_left_space(
     ax: plt.Axes,
     series_list: list[np.ndarray],
@@ -137,7 +217,6 @@ def _pad_lower_left_space(
     ymax = float(np.max(all_vals))
     span = max(ymax - ymin, 1e-6)
 
-    # Check the lowest y value occurring within the left portion of the x-axis.
     left_mins = []
     for arr in series_list:
         cutoff = max(1, int(len(arr) * left_frac))
@@ -151,7 +230,6 @@ def _pad_lower_left_space(
         return
 
     left_low = min(left_mins)
-    # Solve for new_ymin so (left_low - new_ymin) / (new_ymax - new_ymin) >= min_clearance.
     required_ymin = (left_low - min_clearance * new_ymax) / (1.0 - min_clearance)
     default_ymin = ymin - 0.08 * span
     ax.set_ylim(min(default_ymin, required_ymin), new_ymax)
@@ -161,84 +239,90 @@ def _format_date_axis(ax: plt.Axes) -> None:
     """Use crisp yearly ticks along the x-axis."""
     ax.xaxis.set_major_locator(mdates.YearLocator())
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
-    ax.margins(x=0.01)
+    ax.margins(x=0.015)
 
 
 def plot_single_feature(
-    fid: str,
     dates: pd.DatetimeIndex,
     rank_s: pd.Series,
     pearson_s: pd.Series,
     row: pd.Series,
     out_path: Path,
 ) -> None:
-    """Plot daily/rolling IC (top) and cumulative IC (bottom) with lower-left legends."""
-    rank_roll = rank_s.rolling(ROLLING_WINDOW, min_periods=20).mean()
-    pearson_roll = pearson_s.rolling(ROLLING_WINDOW, min_periods=20).mean()
+    """Plot non-overlapping H-day IC & rolling mean (top) and cumulative IC (bottom)."""
+    rank_roll = rank_s.rolling(ROLLING_PERIODS, min_periods=MIN_ROLLING_PERIODS).mean()
+    pearson_roll = pearson_s.rolling(ROLLING_PERIODS, min_periods=MIN_ROLLING_PERIODS).mean()
     rank_cum = rank_s.fillna(0.0).cumsum()
     pearson_cum = pearson_s.fillna(0.0).cumsum()
+    roll_days = ROLLING_PERIODS * HORIZON
 
     fig, (ax1, ax2) = plt.subplots(
         2, 1, figsize=(5.4, 3.55), sharex=True, gridspec_kw={"hspace": 0.14}
     )
 
-    # --- Top panel: Daily & 60-day rolling IC ---
+    # --- Top panel: Non-overlapping H-day IC & rolling mean ---
     ax1.axhline(0.0, color="#64748B", linewidth=0.75, linestyle="--", zorder=1)
-    ax1.plot(dates, rank_s, color="#1D4ED8", alpha=0.14, linewidth=0.55, zorder=2)
-    ax1.plot(dates, pearson_s, color="#DC2626", alpha=0.12, linewidth=0.55, zorder=2)
     ax1.plot(
-        dates, rank_roll, color="#1D4ED8", linewidth=1.35, zorder=4,
-        label=f"{ROLLING_WINDOW}d Rank IC",
+        dates, rank_s, color="#1D4ED8", alpha=0.28, linewidth=0.65,
+        marker="o", markersize=1.6, zorder=2,
     )
     ax1.plot(
-        dates, pearson_roll, color="#DC2626", linewidth=1.20, linestyle="-.", zorder=4,
-        label=f"{ROLLING_WINDOW}d Pearson IC",
+        dates, pearson_s, color="#DC2626", alpha=0.22, linewidth=0.60,
+        marker="s", markersize=1.4, zorder=2,
     )
-    ax1.set_ylabel("Daily / Rolling IC", fontsize=8.0)
+    ax1.plot(
+        dates, rank_roll, color="#1D4ED8", linewidth=1.40, zorder=4,
+        label=f"{roll_days}d ({ROLLING_PERIODS}p) Rank IC",
+    )
+    ax1.plot(
+        dates, pearson_roll, color="#DC2626", linewidth=1.25, linestyle="-.", zorder=4,
+        label=f"{roll_days}d ({ROLLING_PERIODS}p) Pearson IC",
+    )
+    ax1.set_ylabel(f"{HORIZON}d Non-Overlap IC", fontsize=7.8)
     ax1.tick_params(axis="both", labelsize=7.4)
 
     _pad_lower_left_space(
         ax1,
         [rank_s.to_numpy(), pearson_s.to_numpy(), rank_roll.to_numpy(), pearson_roll.to_numpy()],
-        left_frac=0.58,
-        min_clearance=0.25,
+        left_frac=0.62,
+        min_clearance=0.26,
     )
     ax1.legend(
         loc="lower left",
         ncol=2,
-        fontsize=6.8,
+        fontsize=6.5,
         frameon=True,
         facecolor="white",
         framealpha=0.92,
         edgecolor="#CBD5E1",
         handlelength=1.4,
-        columnspacing=0.9,
-        borderpad=0.35,
+        columnspacing=0.8,
+        borderpad=0.32,
     )
 
-    # --- Bottom panel: Cumulative IC (with ICIR embedded in legend) ---
+    # --- Bottom panel: Cumulative non-overlapping IC (with ICIR in legend) ---
     ax2.axhline(0.0, color="#64748B", linewidth=0.75, linestyle="--", zorder=1)
     ax2.plot(
         dates, rank_cum, color="#1D4ED8", linewidth=1.45, zorder=4,
-        label=f"Cum. Rank IC (ICIR = {row['rank_icir']:+.3f})",
+        label=f"Cum. Rank IC (ICIR = {_fmt(row['rank_icir'], '+.3f')})",
     )
     ax2.plot(
         dates, pearson_cum, color="#DC2626", linewidth=1.30, linestyle="--", zorder=4,
-        label=f"Cum. Pearson IC (ICIR = {row['pearson_icir']:+.3f})",
+        label=f"Cum. Pearson IC (ICIR = {_fmt(row['pearson_icir'], '+.3f')})",
     )
-    ax2.set_ylabel("Cumulative IC", fontsize=8.0)
+    ax2.set_ylabel("Cum. Non-Overlap IC", fontsize=7.8)
     ax2.tick_params(axis="both", labelsize=7.4)
 
     _pad_lower_left_space(
         ax2,
         [rank_cum.to_numpy(), pearson_cum.to_numpy()],
-        left_frac=0.55,
+        left_frac=0.58,
         min_clearance=0.30,
     )
     ax2.legend(
         loc="lower left",
         ncol=1,
-        fontsize=6.8,
+        fontsize=6.7,
         frameon=True,
         facecolor="white",
         framealpha=0.92,
@@ -254,17 +338,18 @@ def plot_single_feature(
 
 def plot_overall_summary(
     dates: pd.DatetimeIndex,
-    rank_df: pd.DataFrame,
+    rank_no: pd.DataFrame,
     summary_df: pd.DataFrame,
     out_path: Path,
 ) -> None:
-    """Plot cumulative & rolling Rank IC across all 46 features with lower-left legends."""
+    """Plot cumulative & rolling non-overlapping Rank IC across all 46 features."""
     top_df = summary_df.head(TOP_K)
     top_ids = top_df["feature_id"].tolist()
-    other_ids = [c for c in rank_df.columns if c not in top_ids]
+    other_ids = [c for c in rank_no.columns if c not in top_ids]
 
-    cum_df = rank_df.fillna(0.0).cumsum()
-    roll_df = rank_df.rolling(ROLLING_WINDOW, min_periods=20).mean()
+    cum_df = rank_no.fillna(0.0).cumsum()
+    roll_df = rank_no.rolling(ROLLING_PERIODS, min_periods=MIN_ROLLING_PERIODS).mean()
+    roll_days = ROLLING_PERIODS * HORIZON
 
     fig, (ax1, ax2) = plt.subplots(
         2, 1, figsize=(10.2, 6.9), sharex=True, gridspec_kw={"hspace": 0.14}
@@ -275,10 +360,10 @@ def plot_overall_summary(
         ax1.plot(dates, cum_df[fid], color="#CBD5E1", linewidth=0.75, alpha=0.60, zorder=1)
         ax2.plot(dates, roll_df[fid], color="#CBD5E1", linewidth=0.65, alpha=0.45, zorder=1)
 
-    # Highlighted top-15 features
+    # Highlighted top-15 features ranked by |non-overlapping Rank ICIR|
     for color, (_, row) in zip(TOP15_COLORS, top_df.iterrows()):
         fid = row["feature_id"]
-        lbl = f"{fid} ({row['rank_icir']:+.2f})"
+        lbl = f"{fid} ({_fmt(row['rank_icir'], '+.2f')})"
         ax1.plot(dates, cum_df[fid], color=color, linewidth=1.45, zorder=3, label=lbl)
         ax2.plot(dates, roll_df[fid], color=color, linewidth=1.15, alpha=0.90, zorder=3)
 
@@ -286,33 +371,34 @@ def plot_overall_summary(
     ax2.axhline(0.0, color="#64748B", linewidth=0.8, linestyle="--", zorder=2)
 
     ax1.set_title(
-        "Discovery-Period Cross-Sectional Rank IC Across All 46 Stock Features (2017–2022)",
-        fontsize=11.0,
+        f"Discovery Non-Overlapping {HORIZON}-Day Cross-Sectional Rank IC "
+        f"(All {len(rank_no.columns)} Stock Features, 2017–2022, N={len(rank_no)} Periods)",
+        fontsize=10.8,
         pad=8,
     )
-    ax1.set_ylabel("Cumulative Rank IC", fontsize=9.5)
-    ax2.set_ylabel(f"{ROLLING_WINDOW}-Day Rolling Mean Rank IC", fontsize=9.5)
+    ax1.set_ylabel("Cumulative Non-Overlap Rank IC", fontsize=9.3)
+    ax2.set_ylabel(f"{ROLLING_PERIODS}-Period ({roll_days}d) Rolling Mean Rank IC", fontsize=9.3)
     ax1.tick_params(axis="both", labelsize=8.5)
     ax2.tick_params(axis="both", labelsize=8.5)
 
-    # Ensure lower-left legend area has clear breathing room in both panels
     _pad_lower_left_space(
         ax1,
-        [cum_df[c].to_numpy() for c in rank_df.columns],
+        [cum_df[c].to_numpy() for c in rank_no.columns],
         left_frac=0.52,
         min_clearance=0.34,
     )
     _pad_lower_left_space(
         ax2,
-        [roll_df[c].to_numpy() for c in rank_df.columns],
+        [roll_df[c].to_numpy() for c in rank_no.columns],
         left_frac=0.42,
         min_clearance=0.22,
     )
 
-    # Top-panel legend: Top 15 features + gray background indicator at lower left
     handles1, labels1 = ax1.get_legend_handles_labels()
-    handles1.append(Line2D([0], [0], color="#CBD5E1", lw=1.2, label="Other 31 features"))
-    labels1.append("Other 31 features")
+    handles1.append(
+        Line2D([0], [0], color="#CBD5E1", lw=1.2, label=f"Other {len(other_ids)} features")
+    )
+    labels1.append(f"Other {len(other_ids)} features")
     ax1.legend(
         handles1,
         labels1,
@@ -326,14 +412,13 @@ def plot_overall_summary(
         handlelength=1.4,
         columnspacing=0.9,
         borderpad=0.4,
-        title="Top 15 by |Rank ICIR|",
+        title=f"Top {TOP_K} by |Non-Overlap Rank ICIR ({HORIZON}d)|",
         title_fontsize=7.4,
     )
 
-    # Bottom-panel compact legend at lower left
     handles2 = [
-        Line2D([0], [0], color="#183446", lw=1.3, label="Top 15 features (same colors as top)"),
-        Line2D([0], [0], color="#CBD5E1", lw=1.1, label="Other 31 features"),
+        Line2D([0], [0], color="#183446", lw=1.3, label=f"Top {TOP_K} features (same colors as top)"),
+        Line2D([0], [0], color="#CBD5E1", lw=1.1, label=f"Other {len(other_ids)} features"),
     ]
     ax2.legend(
         handles=handles2,
@@ -354,14 +439,21 @@ def plot_overall_summary(
     plt.close(fig)
 
 
-def write_compact_latex(summary_df: pd.DataFrame, out_path: Path) -> None:
-    """Emit the compact two-column card LaTeX section matching the generated PNGs."""
+def write_compact_latex(
+    summary_df: pd.DataFrame,
+    n_periods: int,
+    first_date: int,
+    last_date: int,
+    out_path: Path,
+) -> None:
+    """Emit the compact two-column card LaTeX section for non-overlapping H-day IC."""
     top15 = summary_df.head(TOP_K)
     ordered = summary_df.sort_values("feature_id").reset_index(drop=True)
+    roll_days = ROLLING_PERIODS * HORIZON
 
     lines: list[str] = [
-        "% Auto-generated by scripts/plot_factor_ic.py",
-        "% Place the generated PNGs into your LaTeX project's ./fig/ folder.",
+        "% Auto-generated by scripts/factor_ic_plotting_and_latex_generator.py",
+        f"% Place the generated PNGs into your LaTeX project's {LATEX_FIG_PREFIX}/ folder.",
         r"\providecolor{ink}{HTML}{183446}",
         r"\providecolor{muted}{HTML}{526574}",
         "",
@@ -383,51 +475,58 @@ def write_compact_latex(summary_df: pd.DataFrame, out_path: Path) -> None:
         r"                \fi",
         r"                \par\vspace{3pt}%",
         r"                \centering",
-        r"                \includegraphics[width=\linewidth]{./fig/ic_#6.png}%",
+        rf"                \includegraphics[width=\linewidth]{{{LATEX_FIG_PREFIX}/ic_#6.png}}%",
         r"            \end{minipage}%",
         r"        }%",
         r"    \end{minipage}%",
         r"}",
         "",
-        r"\section{Discovery-Period IC and ICIR Diagnostics (2017--2022)}",
+        rf"\section{{Discovery-Period Non-Overlapping {HORIZON}-Day IC and ICIR Diagnostics (2017--2022)}}",
         "",
-        "This section documents the cross-sectional predictive behavior of the "
-        f"{len(ordered)} stock-varying",
-        "features over the frozen discovery split (2017--2022). Each daily observation measures",
-        "the cross-sectional Pearson IC and Spearman Rank IC against the next-session",
-        r"corporate-action-adjusted log return $y_{i,t} = r_{i,t+1}$.",
+        f"This section documents the cross-sectional predictive behavior of the {len(ordered)} stock-varying",
+        "features over the frozen discovery split (2017--2022, with an automatic "
+        f"{HORIZON}-session split embargo; evaluation dates {first_date}--{last_date}).",
+        f"To avoid overlapping-return autocorrelation in ICIR and cumulative IC, daily cross-sectional",
+        f"IC observations against the forward {HORIZON}-session cumulative log return",
+        rf"$y_{{i,t}}^{{({HORIZON})}} = \sum_{{h=1}}^{{{HORIZON}}} r_{{i,t+h}}$ are subsampled every {HORIZON} trading sessions",
+        f"($N = {n_periods}$ strictly non-overlapping periods, phase offset {OFFSET}).",
+        rf"Reported ICIR values are per-{HORIZON}-day-period signal-to-noise ratios; annualized ICIR",
+        rf"scales by $\sqrt{{252/{HORIZON}}}$.",
         "",
         r"\subsection{Overall Cross-Sectional Summary}",
         r"\begin{figure}[htbp]",
         r"    \centering",
-        r"    \includegraphics[width=0.92\textwidth]{./fig/ic_overall_summary.png}",
-        r"    \caption{Cumulative Rank IC (top) and "
-        f"{ROLLING_WINDOW}-day rolling mean Rank IC (bottom) across all",
-        f"    {len(ordered)} stock-varying features during 2017--2022. "
+        rf"    \includegraphics[width=0.92\textwidth]{{{LATEX_FIG_PREFIX}/ic_overall_summary.png}}",
+        rf"    \caption{{Cumulative non-overlapping {HORIZON}-day Rank IC (top) and "
+        rf"{ROLLING_PERIODS}-period ({roll_days}-trading-day) rolling mean Rank IC (bottom) across all",
+        f"    {len(ordered)} stock-varying features during 2017--2022 ($N = {n_periods}$ periods). "
         f"The top {TOP_K} features ranked by "
         r"$|\mathrm{Rank\,ICIR}|$",
         f"    are highlighted in distinct colors; the remaining {len(ordered) - TOP_K} "
         r"features are shown in light gray.}",
-        r"    \label{fig:ic_overall_summary}",
+        rf"    \label{{fig:ic_overall_summary_h{HORIZON}}}",
         r"\end{figure}",
         "",
         r"\begin{table}[htbp]",
         r"    \centering",
-        rf"    \caption{{Top {TOP_K} stock-varying features ranked by $|\mathrm{{Rank\,ICIR}}|$ (Discovery 2017--2022).}}",
-        r"    \label{tab:top15_ic_summary}",
+        rf"    \caption{{Top {TOP_K} stock-varying features ranked by non-overlapping $|\mathrm{{Rank\,ICIR}}|$ "
+        rf"($H = {HORIZON}$, $N = {n_periods}$ periods, Discovery 2017--2022).}}",
+        rf"    \label{{tab:top15_ic_summary_h{HORIZON}}}",
         r"    \footnotesize",
         r"    \renewcommand{\arraystretch}{1.05}",
-        r"    \begin{tabular}{llrrrr}",
+        r"    \begin{tabular}{llrrrrr}",
         r"        \toprule",
-        r"        \textbf{ID} & \textbf{Feature} & \textbf{Rank IC} & \textbf{Rank ICIR} & \textbf{Pearson IC} & \textbf{Pearson ICIR} \\",
+        rf"        \textbf{{ID}} & \textbf{{Feature}} & \textbf{{Rank IC}} & \textbf{{Rank ICIR ({HORIZON}d)}} & "
+        rf"\textbf{{Rank ICIR (Ann.)}} & \textbf{{Pearson IC}} & \textbf{{Pearson ICIR ({HORIZON}d)}} \\",
         r"        \midrule",
     ]
 
     for _, row in top15.iterrows():
         lines.append(
             f"        {row['feature_id']} & {row['name']} & "
-            f"{row['rank_ic_mean']:+.4f} & {row['rank_icir']:+.3f} & "
-            f"{row['pearson_ic_mean']:+.4f} & {row['pearson_icir']:+.3f} \\\\"
+            f"{_fmt(row['rank_ic_mean'], '+.4f')} & {_fmt(row['rank_icir'], '+.3f')} & "
+            f"{_fmt(row['rank_icir_ann'], '+.2f')} & "
+            f"{_fmt(row['pearson_ic_mean'], '+.4f')} & {_fmt(row['pearson_icir'], '+.3f')} \\\\"
         )
 
     lines.extend([
@@ -436,13 +535,12 @@ def write_compact_latex(summary_df: pd.DataFrame, out_path: Path) -> None:
         r"\end{table}",
         r"\clearpage",
         "",
-        r"\subsection{Feature-by-Feature IC and Decay Diagnostics}",
+        r"\subsection{Feature-by-Feature Non-Overlapping IC and Decay Diagnostics}",
         "",
-        "Each card below bundles the feature's mathematical definition, discovery-period metrics",
-        r"reported as \textbf{Mean IC (ICIR)} for both Spearman Rank IC and Pearson IC, and its",
-        f"diagnostic plot over 2017--2022 (top panel: daily and {ROLLING_WINDOW}-day rolling IC; "
-        "bottom panel:",
-        "cumulative IC curves).",
+        "Each card below bundles the feature's mathematical definition, non-overlapping discovery-period",
+        rf"metrics reported as \textbf{{Mean IC ({HORIZON}d ICIR)}} for both Spearman Rank IC and Pearson IC,",
+        f"and its diagnostic plot over 2017--2022 (top panel: non-overlapping {HORIZON}-day IC and "
+        f"{ROLLING_PERIODS}-period [{roll_days}d] rolling mean; bottom panel: cumulative non-overlapping IC curves).",
         "",
         r"\medskip",
     ])
@@ -454,8 +552,8 @@ def write_compact_latex(summary_df: pd.DataFrame, out_path: Path) -> None:
         for _, row in pair.iterrows():
             fid = str(row["feature_id"])
             formula = FEATURE_FORMULAS.get(fid, r"\text{N/A}")
-            rank_str = f"${row['rank_ic_mean']:+.4f}$ (${row['rank_icir']:+.3f}$)"
-            pearson_str = f"${row['pearson_ic_mean']:+.4f}$ (${row['pearson_icir']:+.3f}$)"
+            rank_str = f"${_fmt(row['rank_ic_mean'], '+.4f')}$ (${_fmt(row['rank_icir'], '+.3f')}$)"
+            pearson_str = f"${_fmt(row['pearson_ic_mean'], '+.4f')}$ (${_fmt(row['pearson_icir'], '+.3f')}$)"
             note = FEATURE_NOTES.get(fid, "")
             opt = f"[{note}]" if note else ""
             card_calls.append(
@@ -475,28 +573,65 @@ def main() -> None:
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     configure_style()
 
-    summary_df = pd.read_csv(REPORT_DIR / "ic_summary_discovery.csv")
-    rank_df = pd.read_parquet(REPORT_DIR / "daily_rank_ic_discovery.parquet")
-    pearson_df = pd.read_parquet(REPORT_DIR / "daily_pearson_ic_discovery.parquet")
+    meta_df = pd.read_csv(REPORT_DIR / "ic_summary_discovery.csv")
+    rank_daily = pd.read_parquet(REPORT_DIR / "daily_rank_ic_discovery.parquet").sort_index()
+    pearson_daily = pd.read_parquet(REPORT_DIR / "daily_pearson_ic_discovery.parquet").sort_index()
+    count_path = REPORT_DIR / "daily_pair_counts_discovery.parquet"
+    count_daily = pd.read_parquet(count_path).sort_index() if count_path.exists() else None
 
-    dates = pd.to_datetime(rank_df.index.astype(str), format="%Y%m%d")
+    # Subsample strictly non-overlapping H-session periods
+    rank_no = rank_daily.iloc[OFFSET::HORIZON]
+    pearson_no = pearson_daily.iloc[OFFSET::HORIZON]
+    count_no = count_daily.iloc[OFFSET::HORIZON] if count_daily is not None else None
 
-    print(f"Generating overall summary plot -> {FIG_DIR / 'ic_overall_summary.png'}")
-    plot_overall_summary(dates, rank_df, summary_df, FIG_DIR / "ic_overall_summary.png")
+    summary_no = summarize_nonoverlap(pearson_no, rank_no, count_no, meta_df, horizon=HORIZON)
+    yearly_mean_no, yearly_icir_no = summarize_nonoverlap_by_year(rank_no)
 
-    summary_by_id = summary_df.set_index("feature_id")
-    for fid in sorted(rank_df.columns):
+    # Save non-overlapping CSV summaries
+    summary_no.to_csv(REPORT_DIR / "ic_summary_nonoverlap_discovery.csv", index=False)
+    yearly_mean_no.to_csv(REPORT_DIR / "yearly_rank_ic_mean_nonoverlap.csv")
+    yearly_icir_no.to_csv(REPORT_DIR / "yearly_rank_icir_nonoverlap.csv")
+
+    print(
+        f"Non-overlapping H={HORIZON} sample (offset={OFFSET}): "
+        f"{len(rank_no)} periods ({int(rank_no.index[0])} to {int(rank_no.index[-1])})"
+    )
+    print(f"\n=== TOP {TOP_K} STOCK FEATURES BY |NON-OVERLAP RANK ICIR| (H={HORIZON}) ===")
+    cols = [
+        "feature_id", "name", "valid_periods",
+        "rank_ic_mean", "rank_icir", "rank_icir_ann", "rank_pos_pct",
+        "pearson_ic_mean", "pearson_icir",
+    ]
+    print(summary_no[cols].head(TOP_K).to_string(index=False))
+
+    print("\n=== YEARLY NON-OVERLAP RANK ICIR FOR TOP 10 FEATURES ===")
+    top10 = summary_no["feature_id"].head(10).tolist()
+    print(yearly_icir_no.loc[top10].round(3).to_string())
+
+    # Generate 350-DPI figures from the non-overlapping series
+    dates = pd.to_datetime(rank_no.index.astype(str), format="%Y%m%d")
+
+    print(f"\nGenerating overall summary plot -> {FIG_DIR / 'ic_overall_summary.png'}")
+    plot_overall_summary(dates, rank_no, summary_no, FIG_DIR / "ic_overall_summary.png")
+
+    summary_by_id = summary_no.set_index("feature_id")
+    for fid in sorted(rank_no.columns):
         plot_single_feature(
-            fid=fid,
             dates=dates,
-            rank_s=rank_df[fid],
-            pearson_s=pearson_df[fid],
+            rank_s=rank_no[fid],
+            pearson_s=pearson_no[fid],
             row=summary_by_id.loc[fid],
             out_path=FIG_DIR / f"ic_{fid}.png",
         )
-    print(f"Saved {len(rank_df.columns)} feature plots to {FIG_DIR}")
+    print(f"Saved {len(rank_no.columns)} non-overlapping feature plots to {FIG_DIR}")
 
-    write_compact_latex(summary_df, TEX_PATH)
+    write_compact_latex(
+        summary_df=summary_no,
+        n_periods=len(rank_no),
+        first_date=int(rank_no.index[0]),
+        last_date=int(rank_no.index[-1]),
+        out_path=TEX_PATH,
+    )
     print(f"Wrote compact LaTeX section -> {TEX_PATH}")
 
 

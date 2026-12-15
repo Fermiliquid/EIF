@@ -133,23 +133,83 @@ def attach_next_session_return(
     return df
 
 
+def attach_forward_return(
+    df: pd.DataFrame,
+    horizon: int = 10,
+    return_col: str = "F04",
+    target_col: str | None = None,
+    target_data_col: str = "target_date"
+) -> pd.DataFrame:
+    """Attach exact H-session forward cumulative log return on the exchange calendar.
+
+    Computes y_t^(H) = sum_{h=1..H} F04_{t+h} using a compact (T x N_stocks) grid.
+    If any session in (t, t+H] is missing, suspended, or has a NaN/Inf return
+    (e.g., invalid corporate-action segment break), the forward return is NaN.
+    Preserves the exact row order of `df` without copying the full feature table.
+    """
+    if horizon < 1:
+        raise ValueError(f"horizon must be >= 1, got {horizon}")
+
+    if target_col is None:
+        target_col = f"y_fwd_{horizon}d"
+
+    if len(df) == 0:
+        df[target_data_col] = np.array([], dtype=np.int32)
+        df[target_col] = np.array([], dtype=np.float64)
+        return df 
+
+    # 1. Build integer coordinates on the exchange trading calendar and ticker axis
+    calendar = np.sort(df["date"].unique())
+    n_dates = len(calendar)
+    date_idx = np.searchsorted(calendar, df["date"].to_numpy())
+    
+    # This construct the mapping between wind_code to an integer number
+    stock_idx, uniques = pd.factorize(df["wind_code"], sort=False)
+    if (stock_idx < 0).any():
+        raise ValueError("Found null values in wind_code")
+    n_stocks = len(uniques)
+
+    # 2. Place finite daily log returns onto the (T, N_stocks) calendar grid (~105 MB)
+    raw_ret = df[return_col].to_numpy(dtype=np.float64, copy=False)
+    ret_grid = np.full((n_dates, n_stocks), np.nan, dtype=np.float64)
+    # np.where(condition, value_if_true, value_if_false)
+    ret_grid[date_idx, stock_idx] = np.where(np.isfinite(raw_ret), raw_ret, np.nan)
+
+    # 3. Sum H consecutive future calendar sessions; any NaN propagates automatically
+    fwd_grid = np.full((n_dates, n_stocks), np.nan, dtype=np.float64)
+    target_dates = np.full(n_dates, -1, dtype=np.int32)
+
+    if n_dates > horizon:
+        acc = ret_grid[1: n_dates - horizon + 1].copy()
+        for h in range(2, horizon + 1):
+            acc += ret_grid[h: n_dates - horizon + h]
+        fwd_grid[: n_dates - horizon] = acc
+        target_dates[: n_dates - horizon] = calendar[horizon:]
+
+    # 4. Map back to df's exact original row order
+    df[target_data_col] = target_dates[date_idx]
+    df[target_col] = fwd_grid[date_idx, stock_idx]
+    return df
+
+
 def slice_date_split(
   df: pd.DataFrame,
   start_date: int,
   end_date: int,      
+  target_date_col: str = "target_date",
 ) -> pd.DataFrame:
-    """Slice panel to [start_date, end_date] ensuring targets do not cross end_date.""" 
+    """Slice panel to [start_date, end_date] ensuring H-day targets do not cross end_date.""" 
     mask = (
-        df["date"] >= start_date
+        (df["date"] >= start_date)
         & (df["date"] <= end_date)
-        & (df["next_date"] > 0)  # the next day of last day is -1 
-        & (df["next_date"] < end_date)
+        & (df[target_date_col] > 0)  # the next day of last day is -1 
+        & (df[target_date_col] <= end_date)
     )   
     return df.loc[mask]  # mask is the condition
 
 
 
-def _pearson(x: np.array, y: np.array) -> float:
+def _pearson(x: np.ndarray, y: np.ndarray) -> float:
     dx = x - x.mean()
     dy = y - y.mean()
     denom = float(np.sqrt(np.dot(dx, dx) * np.dot(dy, dy)))
@@ -164,7 +224,7 @@ def compute_daily_ic(
     feature_ids: Sequence[str] = STOCK_FEATURE_IDS,
     target_col: str = "y_next",
     min_stocks: int = 30,
-    show_prograss: bool = True,
+    show_progress: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Compute daily cross-sectional Pearson IC, Spearman Rank IC, and valid pair counts for all input features."""
     feature_ids = list(feature_ids)
@@ -176,7 +236,7 @@ def compute_daily_ic(
     count_rows = []
     
     groups = df.groupby("date", sort=True)
-    iterator = tqdm(groups, total=df["date"].nunique(), desc="Daily IC") if show_prograss else groups
+    iterator = tqdm(groups, total=df["date"].nunique(), desc="Daily IC") if show_progress else groups
     # the iterator contains (date as group key 20180102, day: the dataframe that contains all stock at that day)
     for date, day in iterator:
         y_all = day[target_col].to_numpy(dtype=np.float64, copy=False)
@@ -225,10 +285,18 @@ def summarize_ic(
     pearson_df: pd.DataFrame,
     rank_df: pd.DataFrame,
     count_df: pd.DataFrame,
+    horizon: int = 1,
 ) -> pd.DataFrame:
-    """Summarize daily Pearson and Rank IC series into mean, std, ICIR, and hit rate."""
+    """Summarize daily Pearson and Rank IC series into mean, std, ICIR, and hit rate, including non-overlapping H-day ICIR for H > 1"""
     registry = FeatureRegistry()
     rows = []
+
+    def _icir(series: pd.Series) -> float:
+        if len(series) <= 1:
+            return np.nan
+        std = float(series.std(ddof=1))
+        return float(series.mean() / std if std > 0 else np.nan)
+
 
     for fid in rank_df.columns: 
         spec = registry.get(fid)  # return the feature object with meta data
@@ -238,35 +306,46 @@ def summarize_ic(
 
         p_mean = float(p.mean()) if len(p) else np.nan
         p_std = float(p.std(ddof=1)) if len(p) > 1 else np.nan
-        p_icir = p_mean / p_std if p_std and p_std > 0 else np.nan 
+        p_icir = _icir(p) 
 
         r_mean = float(r.mean()) if len(r) else np.nan 
         r_std = float(r.std(ddof=1)) if len(r) > 1 else np.nan 
-        r_icir = r_mean / r_std if r_std and r_std > 0 else np.nan 
+        r_icir = _icir(r)
+
+
+        # Non-overlapping every-H-th-day subsample avoids inflated sqrt(252) annualization
+        r_nonoverlap = r.iloc[::horizon]
+        p_nonoverlap = p.iloc[::horizon]
+        r_icir_nonoverlap = _icir(r_nonoverlap)
+        p_icir_nonoverlap = _icir(p_nonoverlap)
+        ann_factor = np.sqrt(252.0 / horizon)
 
 
         rows.append({
-                "feature_id": fid,
-                "family": spec.family,
-                "name": spec.name,
-                "valid_days": len(r),
-                "avg_stocks": float(valid_counts.mean()) if len(valid_counts) else np.nan,
-                "rank_ic_mean": r_mean,
-                "rank_ic_std": r_std,
-                "rank_icir": r_icir,
-                "rank_icir_ann": r_icir * np.sqrt(252),
-                "rank_pos_pct": 100.0 * float((r > 0).mean()) if len(r) else np.nan, 
-                "pearson_ic_mean": p_mean,
-                "pearson_ic_std": p_std,
-                "pearson_icir": p_icir,                   # unannualized daily ICIR
-                "pearson_icir_ann": p_icir * np.sqrt(252),
-                "pearson_pos_pct": 100.0 * float((p > 0).mean()) if len(p) else np.nan,
-            })
+            "feature_id": fid,
+            "family": spec.family,
+            "name": spec.name,
+            "horizon": horizon,
+            "valid_days": len(r),
+            "avg_stocks": float(valid_counts.mean()) if len(valid_counts) else np.nan,
+            "rank_ic_mean": r_mean,
+            "rank_ic_std": r_std,
+            "rank_icir_daily": r_icir,
+            "rank_icir_nonoverlap": r_icir_nonoverlap,
+            "rank_icir_ann": r_icir_nonoverlap * ann_factor,
+            "rank_pos_pct": 100.0 * float((r > 0).mean()) if len(r) else np.nan,
+            "pearson_ic_mean": p_mean,
+            "pearson_ic_std": p_std,
+            "pearson_icir_daily": p_icir,
+            "pearson_icir_nonoverlap": p_icir_nonoverlap,
+            "pearson_icir_ann": p_icir_nonoverlap * ann_factor,
+            "pearson_pos_pct": 100.0 * float((p > 0).mean()) if len(p) else np.nan,
+        })
 
     # Contains the meta data and summary of different features' ic and icir
     # the daily ic is not included
     summary = pd.DataFrame(rows)
-    return summary.sort_values("rank_icir", key=np.abs, ascending=False).reset_index(drop=True)
+    return summary.sort_values("rank_icir_daily", key=np.abs, ascending=False).reset_index(drop=True)
 
 
 
@@ -282,28 +361,6 @@ def summarize_ic_by_year(ic_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
     return yearly_mean, yearly_icir
 
 
-
-
-
-
-
-
-"""if __name__ == "__main__":
-
-    ROOT = Path(__file__).resolve().parents[2]
-    path_data = ROOT / "data/features/v1/features_all.parquet"
-
-    data = pd.read_parquet(path_data)
-
-
-    y_next = attach_next_session_return(data)
-    cols = ["date", "wind_code", "F04", "next_date", "y_next"]
-    y_next = y_next[cols]
-    y_next = y_next[y_next["date"] > 20170103]
-    print(y_next.info())
-
-    print(y_next.head(20))
-    print(y_next.tail(20))"""
 
 
 

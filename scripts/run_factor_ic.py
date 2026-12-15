@@ -8,7 +8,7 @@ import pandas as pd
 
 from eif.analysis import (
     STOCK_FEATURE_IDS,
-    attach_next_session_return,
+    attach_forward_return,
     audit_panel,
     compute_daily_ic,
     slice_date_split,
@@ -17,15 +17,22 @@ from eif.analysis import (
 )
 
 
+HORIZON = 10
+TARGET_COL = f"y_fwd_{HORIZON}"
+TARGET_DATE_COL = "target_date"
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / "data/features/v1/features_all.parquet"
-OUT_DIR = ROOT / "reports/factor_analysis"
+OUT_DIR = ROOT / f"reports/factor_analysis/h{HORIZON}"
 
 # Frozen discovery split (validation: 2023-2024, untouched test: 2025-2026).
 
 DISCOVERY_START = 20170101
 DISCOVERY_END = 20221231
 MIN_STOCKS = 30
+
+
+
 
 
 def print_sanity_checks(
@@ -76,42 +83,54 @@ def main() -> None:
     )
 
     # ------------------------------------------------------------------
-    # Step 2: Attach exact next-session return and audit target quality
+    # Step 2: Attach exact forward return and audit target quality
     # ------------------------------------------------------------------
-    df = attach_next_session_return(df, return_col="F04")
+    df = attach_forward_return(
+        df,
+        horizon=HORIZON,
+        return_col="F04",
+        target_col=TARGET_COL,
+        target_data_col=TARGET_DATE_COL
+    )
+    # filter the date which do not have complete horizon window
+    has_window = df[TARGET_DATE_COL] > 0
+    y_all = df.loc[has_window, TARGET_COL].dropna()
+    q = y_all.quantile([0.01, 0.05, 0.50, 0.95, 0.99])
+    print(f"\n=== TARGET ({TARGET_COL}: {HORIZON}-session cumulative log return) AUDIT ===")
+    print(f"Valid target coverage (excl. final {HORIZON} days): {100.0 * len(y_all) / has_window.sum():.3f}%")
+    print(f"Target mean / std: {y_all.mean():.6f} / {y_all.std():.6f}")
+    print("Target quantiles : " + ", ".join(f"p{int(k*100):02d}={v:.4f}" for k, v in q.items()))
 
-    non_final = df["next_date"] > 0
-    y_all = df.loc[non_final, "y_next"].dropna()
-    extreme_pct = 100.0 * float((y_all.abs() > np.log(1.2)).mean())
 
-    print("\n=== TARGET (y_next = next-session F04) AUDIT ===")
-    print(f"Valid target coverage (excl. final day): {100.0 * len(y_all) / non_final.sum():.3f}%")
-    print(f"Target |y_next| > ln(1.2)              : {extreme_pct:.4f}%")
 
 
     # ------------------------------------------------------------------
-    # Step 3: Slice strictly to Discovery (2017-2022) and compute IC/ICIR
+    # Step 3: Slice strictly to Discovery (2017-2022) with automatic H-day boundary embargo
     # ------------------------------------------------------------------
 
     discovery = slice_date_split(
-        df, DISCOVERY_START, DISCOVERY_END
+        df, 
+        DISCOVERY_START, 
+        DISCOVERY_END,
+        target_date_col=TARGET_DATE_COL
     )
     print(
-        f"\nDiscovery split: {len(discovery):,} rows, "
-        f"{discovery['date'].nunique():,} sessions "
-        f"({discovery['date'].min()} to {discovery['date'].max()})"
+    f"\nDiscovery split (H={HORIZON}): {len(discovery):,} rows, "
+    f"{discovery['date'].nunique():,} sessions "
+    f"({discovery['date'].min()} to {discovery['date'].max()})" 
     )
 
+
     pearson_df, rank_df, count_df = compute_daily_ic(
-        df, 
+        discovery, 
         feature_ids=STOCK_FEATURE_IDS, 
-        target_col="y_next",
+        target_col=TARGET_COL,
         min_stocks=MIN_STOCKS,
     )
 
     print_sanity_checks(rank_df)
 
-    summary = summarize_ic(pearson_df, rank_df, count_df)
+    summary = summarize_ic(pearson_df, rank_df, count_df, horizon=HORIZON)
     yearly_rank_mean, yearly_rank_icir = summarize_ic_by_year(rank_df)
 
     # Save reproducible artifacts
@@ -127,8 +146,8 @@ def main() -> None:
     print("\n=== TOP 15 STOCK FEATURES BY |RANK ICIR| (DISCOVERY 2017-2022) ===")
     cols = [
         "feature_id", "name", "valid_days", "avg_stocks",
-        "rank_ic_mean", "rank_icir", "rank_pos_pct",
-        "pearson_ic_mean", "pearson_icir",
+        "rank_ic_mean", "rank_icir_daily", "rank_icir_nonoverlap", "rank_pos_pct",
+        "pearson_ic_mean", "pearson_icir_daily",
     ]
     print(summary[cols].head(15).to_string(index=False))
 
@@ -141,3 +160,10 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+
+
+
+
+    
