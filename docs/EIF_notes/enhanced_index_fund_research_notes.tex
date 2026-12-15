@@ -1,0 +1,3299 @@
+% !TeX program = pdflatex
+% Standalone source: bibliography is embedded; no external .bib file is needed.
+% Compile twice: pdflatex enhanced_index_fund_research_notes_v2.tex
+% All prose is English. Pinyin filenames in the text are display aliases only.
+\documentclass[11pt,a4paper,openany]{book}
+\usepackage{fix-cm}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[
+    a4paper,
+    inner=15mm,
+    outer=15mm,
+    top=15mm,
+    bottom=15mm,
+    headheight=14pt,
+    headsep=4mm,
+    footskip=8mm
+]{geometry}
+\usepackage{newpxtext}
+\usepackage{amsmath,amssymb,mathtools,bm}
+\usepackage{newpxmath}
+\usepackage{microtype}
+\usepackage{booktabs,longtable,tabularx,array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{setspace}
+\setstretch{1.1}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[most]{tcolorbox}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xurl}
+\usepackage{hyperref}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\definecolor{trainblue}{HTML}{4477AA}
+\definecolor{validorange}{HTML}{CC9944}
+\definecolor{testgreen}{HTML}{449977}
+\definecolor{ink}{HTML}{183446}
+\definecolor{muted}{HTML}{526574}
+\definecolor{papergray}{HTML}{F4F6F7}
+\hypersetup{colorlinks=true,linkcolor=ink,citecolor=ink,urlcolor=ink,
+ pdftitle={Enhanced Index Funds: Research Notes and Engineering Report},
+ pdfauthor={Grant},pdfsubject={A-share Level-2 data, streaming preprocessing, representation learning and constrained allocation}}
+\urlstyle{tt}
+\setlength{\parindent}{1.1em}
+\setlength{\parskip}{3pt}
+\setlength{\emergencystretch}{2em}
+\setcounter{tocdepth}{3}
+\setcounter{secnumdepth}{3}
+\renewcommand{\cleardoublepage}{\clearpage}
+\renewcommand{\chaptermark}[1]{\markboth{\thechapter\enspace #1}{}}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[LE,RO]{\small\thepage}
+\fancyhead[RE]{\small\itshape Enhanced Index Funds}
+\fancyhead[LO]{\small\itshape\nouppercase{\leftmark}}
+\renewcommand{\headrulewidth}{0.3pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+\titleformat{\chapter}[display]{\normalfont\huge\bfseries\color{ink}}{\large\chaptertitlename\ \thechapter}{6pt}{\huge\raggedright}
+\titlespacing*{\chapter}{0pt}{0pt}{18pt}
+\titleformat{\section}{\normalfont\Large\bfseries\color{ink}}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{15pt}{7pt}
+\setlist{nosep,leftmargin=1.5em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\ind}{\mathbf{1}}
+\newcommand{\NA}{\texttt{NaN}}
+\newcommand{\lead}[1]{\medskip\noindent\textbf{#1}\quad}
+\newtcolorbox{insight}[1][]{enhanced,breakable,colback=papergray,colframe=ink,
+ boxrule=0.4pt,arc=0mm,left=9pt,right=9pt,top=7pt,bottom=7pt,
+ before skip=10pt,after skip=10pt,title={#1},fonttitle=\bfseries}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,
+ keepspaces=true,showstringspaces=false,frame=single,rulecolor=\color{muted},
+ backgroundcolor=\color{papergray},xleftmargin=2pt,xrightmargin=2pt,
+ framesep=6pt,aboveskip=9pt,belowskip=9pt,tabsize=4}
+\raggedbottom
+
+\newtcolorbox{notebox}{
+    colback=white,
+    colframe=black,
+    boxrule=0.5pt,
+    sharp corners,
+    breakable,
+    left=8pt,
+    right=8pt,
+    top=6pt,
+    bottom=6pt
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+\frontmatter
+\begin{titlepage}
+\thispagestyle{empty}
+\vspace*{20mm}
+{\color{muted}\large RESEARCH NOTES \par}
+\vspace{8mm}
+{\center\color{ink}\fontsize{34}{39}\selectfont\bfseries Enhanced Index Funds\par}
+\vspace{5mm}
+\vspace{12mm}
+\hrule height 0.6pt
+\vspace{8mm}
+{\center\Large Grant\par}
+\vspace{2mm}
+{\center\today\par}
+\vspace{11mm}
+\noindent 
+\vspace{6mm}
+
+\vfill
+
+\end{titlepage}
+\tableofcontents
+\mainmatter
+
+\chapter{Notes: A Regime-Aware Variable-context Expert
+Network for Financial Time Series Forecasting}
+\section{Introduction}
+\subsection*{Non-stationarity}
+Financial data is noisy and non-stationary. If the market behavior changes over time, the amount of past data useful for predicting the future may also change. \textbf{Stationarity} means \textbf{the statistical rules generating a time series stay the same over time}, for instance, independent draws from the same distribution. Let us say $r_t = \ln \left(P_t/P_{t-1}\right)$, weak-stationarity is defined as 
+\begin{equation}
+    \E[r_t] = \mu , \quad \text{Var}\left(r_t\right) = \sigma^2, \quad \text{Cov}(r_t, r_{t-k}) = \gamma_k, \quad \forall t, k
+\end{equation}
+The mean and variance are constant, and the correlation between returns at time $t$ and $t-k$ is determined only by the separation $k$, not the calendar date $t$. In the real market, these three conditions can be violated making the time series non-stationary. Obviously, the correlation of returns in real market not only depends on the separation $k$, but also on the calendar date $t$. The mean and variance of returns can also change over time. 
+
+\subsection*{Price are not scale-invariant and cross-asset comparable}
+Suppose the same stock price is expressed as: Dollars: \(100\rightarrow102\).
+Cents: \(10{,}000\rightarrow10{,}200\).
+The economic movement is identical, but the squared prediction error measures in cents is 10000 times its value measured in dollars. Meanwhile, for different assets, the absolute values are not directly comparable. Hence, using dimensionless quantity, returns $r_t$, as the target variable is both scale-invariant and cross-asset comparable.
+\subsection*{Price exhibit extremely high autocorrelation, but returns do not}
+The autocorrelation measures how strongly a series is related to its own past values. A random walk retains every previous shock:
+\begin{equation}
+    P_t = P_0 + \sum_{i=1}^{t} \epsilon_i
+\end{equation}
+Adjacent prices share almost their entire history and differ only one new shock, hence the autocorrelation is very high. For the simple random walk above with fixed $P_0$, the autocorrelation of prices is
+\begin{equation}
+    \text{Corr}(P_t, P_{t-k}) = \sqrt{\frac{t-k}{t}} \rightarrow 1, \quad t\rightarrow\infty
+\end{equation}
+However, the successive changes are uncorrelated:
+\begin{equation}
+    \text{Corr}(\Delta P_t, \Delta P_{t-1}) = 0.
+\end{equation}
+
+\subsection*{Stock returns have irregular pattern whose prominent timescales changee over time}
+As we can see from the Figure~\ref{CWT}, the prominent timescales of the stock returns change over time. The horizontal axis is the time, the vertical axis is the period of the wavelet transform, and the color represents the magnitude of the wavelet coefficients. The prominent timescales are not fixed, but change over time. This indicates that the stock returns have irregular pattern whose prominent timescales change over time.
+
+In the previous study, people usually use a fixed-length historical context window $L$. However, after an abrupt market change, older observations may be less relevant, favouring a shorter window. During a persistent pattern, a longer window may provide useful context.
+\begin{figure}[h]
+    \centering
+    \includegraphics[scale=0.65]{./fig/CWT.png}
+    \caption{Continuous Wavelet Transform}
+    \label{CWT}
+\end{figure}
+Therefore, this example motivates us to modify the model to be adaptive to the different market regimes. RAVEN therefore learns several adaptive, nested windows ending at the latest observation and combines their expert predictions.
+
+\subsection*{Motivation and Key Insights}
+\begin{itemize}
+    \item \textbf{Returns are a more suitable modelling target than raw price levels}.
+They are invariant to constant price rescaling and more comparable across assets. Modelling returns also focuses evaluation on price changes, avoiding apparently strong performance that merely reflects persistence in price levels. Returns are still noisy and are not guaranteed to be stationary.
+    \item \textbf{An adaptive historical window might improve return prediction because the relevance of past information can change over time}. Periodicity implies repeating cycles, whereas returns may exhibit transient fluctuations, changing dependence, and regime shifts without any clear cycle.
+\end{itemize}
+
+\subsection*{Main Contributions}
+
+The paper proposes RAVEN (Regime-Aware Variable-context Expert
+Network) for forecasting returns from financial time series.
+Its main contributions are:
+
+\begin{enumerate}
+    \item \textbf{Adaptive historical context.}
+    Instead of using a single fixed look-back window, RAVEN
+    learns importance scores for historical patches and applies
+    Cumulative Importance Thresholding (CIT) to construct
+    input-dependent, nested windows. These windows remain
+    anchored at the latest observation, allowing the model to
+    vary how much history each expert examines.
+
+    \item \textbf{A dual-branch architecture.}
+    A dynamic Mixture of Experts (MoE) branch processes the
+    selected windows through experts specialising in different
+    temporal scales. In parallel, a Global Compressed
+    Representation (GCR) branch uses self-attention and average
+    pooling to summarise the entire available historical window.
+    The two representations are combined to predict cumulative
+    log returns.
+
+    \item \textbf{Aggregation with redundancy control.}
+    Since the expert windows overlap, their representations
+    may contain redundant information. RAVEN pools expert
+    outputs into a common dimension and applies
+    Correlation-Aware Weighting (CAW) to reduce the contribution
+    of redundant experts. An additional diversity regulariser
+    encourages distinct expert representations during training.
+
+    \item \textbf{Empirical evaluation.}
+    The authors evaluate the framework on stock-return
+    prediction, fund-sales forecasting, and traffic forecasting.
+    They report improvements over competing methods and use
+    ablation studies to assess the contributions of individual
+    components.
+\end{enumerate}
+
+\section{RAVEN Design}
+\subsection{Problem formulation}
+At time $t$, we have a $D$ dimensional vector $\mathbf{x}_t \in \R^D$, here $D$ is the number of input variables, also called channels. For example, 
+
+\[
+\mathbf{x}_t=
+\begin{bmatrix}
+\text{opening price}\\
+\text{highest price}\\
+\text{lowest price}\\
+\text{closing price}\\
+\text{spread}\\
+\text{volume}\\
+\cdots
+\end{bmatrix}.
+\]
+This input can also have engineered factors. One subtlety is that \textbf{log returns are the prediction target; the input is not necessarily restricted to historical returns}. 
+
+\begin{notebox}
+\textbf{Input.} The model receives the latest $L_{\text{max}}$ observations:
+\begin{equation}
+    \mathbf{X}_t = \left[\mathbf{x}_{t-L_{\text{max}}+1}, \mathbf{x}_{t-L_{\text{max}}+2}, \ldots, \mathbf{x}_t\right] \in \R^{L_{\text{max}}\times D}
+\end{equation}
+where $L_{\text{max}}$ is the maximum look-back window length. Row represents a time step, and column represents variable for each stock.
+\end{notebox}
+
+The closing price \(C_t\) defines the one-period log return:
+\[
+r_t=\ln\left(\frac{C_t}{C_{t-1}}\right).
+\tag{1}
+\]
+\begin{notebox}
+\textbf{Target.} The desired quantity is the cumulative log return over the next holding periods $H$:
+\[
+y_t^{(H)}
+=
+\sum_{h=1}^{H}r_{t+h}
+=
+\ln\left(\frac{C_{t+H}}{C_t}\right) \in \R.
+\tag{3}
+\]
+\end{notebox}
+The corresponding simple return can be obtained by $e^{y_t^{(H)}} - 1$.    
+\begin{notebox}
+The \textbf{learning problem} is 
+\begin{equation}
+    \hat{y}_t^{(H)} = f(\mathbf{X}_t)
+\end{equation} 
+where \(\theta\) denotes all trainable parameters. Historical training examples contain both \(\mathbf{X}_t\) and the subsequently realised \(y_t^{(H)}\); at prediction time, only \(\mathbf{X}_t\) is available.
+\end{notebox}
+
+
+
+
+\subsection{Preprocessing}
+\begin{itemize}
+    \item \textbf{Instance normalization}. Since prices, volume and spreads can have very different magnitudes, we normalize each inpput instance over time.
+    \[
+    \widetilde X_{u,c}
+    =
+    \frac{X_{u,c}-\mu_c}
+    {\sqrt{v_c+\epsilon}},
+    \]
+    where
+    \[
+    \mu_c=\frac1{L_{\max}}\sum_{u=1}^{L_{\max}}X_{u,c},
+    \qquad
+    v_c=\frac1{L_{\max}}\sum_{u=1}^{L_{\max}}(X_{u,c}-\mu_c)^2.
+    \]
+    Here $u$ indexes positions within the historical window, $c$ indexes channels, $\epsilon>0$ prevents division byt zero.
+    \item \textbf{Channel independent processing}. The price mean and variance are calculated using prices; the volume mean and variance use volumes. No mixing occurs.
+    But after normalization, a neural network could still mix the channels. For example,
+    \[
+    h_u=\sigma(aZ_{u,1}+bZ_{u,2})
+    \]
+    combines price and volume into one feature. That would be channel-mixing processing, despite the earlier channel-independent normalization.
+    By contrast, channel-independent processing applies a function separately:
+    \[
+    h^{(1)}=F_\theta(Z_{:,1}),
+    \qquad
+    h^{(2)}=F_\theta(Z_{:,2}).
+    \]
+    The notation \(Z_{:,c}\) means “all time positions in channel \(c\).”
+    The two calls can share the same parameters \(\theta\). Sharing parameters does not mean mixing input values.
+    \item \textbf{Patch partition}. Since $L_{\text{max}}$ may be large, we divide the input into $N=\lfloor L_{\max}/p_{\mathrm{len}}\rfloor$ non-overlapping patches, where each patch has length \(p_{\mathrm{len}}\), ordered from the most recent block to the oldest. Each block is a patch vector 
+    \[
+    p_{c,i}\in\mathbb R^{p_{\mathrm{len}}},
+    \qquad i=1,\ldots,N.
+    \]
+    Stacking the patch vectors as rows gives
+    \[
+    P_c=
+    \begin{bmatrix}
+    p_{c,1}^{\top}\\
+    \vdots\\
+    p_{c,N}^{\top}
+    \end{bmatrix}
+    \in\mathbb R^{N\times p_{\mathrm{len}}}.
+    \]
+    which contains the information of certain channel over the look-back window $L_{\text{max}}$. If \(L_{\max}\) is not divisible by \(p_{\mathrm{len}}\), the remaining observations require a separate handling rule. Currently, combining all of channels, the current tensor has the following dimension:
+    \begin{equation}
+        \text{z-score of raw input for each stock}\quad Z_{c, u}\in \R^{D\times L_{\text{max}}} \rightarrow P_{c,i,j} \in \R^{D\times N \times p_{\text{len}}}
+    \end{equation}
+    \item \textbf{Patch embedding} maps each patch into a $d$-dimensional feature vector:
+    \[
+    e_{c,i}=A p_{c,i}+b+\operatorname{PE}(i)\in\mathbb R^d,
+    \] 
+    where
+    $
+    A\in\mathbb R^{d\times p_{\mathrm{len}}},
+    b\in\mathbb R^d$
+    are trainable parameters, and \(\operatorname{PE}(i)\in\mathbb R^d\) encodes the patch's temporal position. The projection combines observations within each patch into learned features and is applied separately to each channel, using shared parameters.
+
+    Stacking the embedded patches produces
+    \[
+    E_c\in\mathbb R^{N\times d}.
+    \]
+    Thus, for one channel, the dimensions change as
+    \[
+    \boxed{
+    \mathbb R^{L_{\max}}
+    \xrightarrow{\text{partition and order}}
+    \mathbb R^{N\times p_{\mathrm{len}}}
+    \xrightarrow{\text{embed each row}}
+    \mathbb R^{N\times d}.
+    }
+    \]
+    The number of patches \(N\) remains unchanged during embedding; each row changes from \(p_{\mathrm{len}}\) observed values to \(d\) learned features.
+
+    For the explicit form of PE,
+    we assume \(d\) is even. Using one-based feature indices, define
+    \[
+    \boxed{
+    \begin{aligned}
+    \operatorname{PE}_{2k+1}(i)
+    &=\sin\left(\frac{i}{10000^{2k/d}}\right),\\
+    \operatorname{PE}_{2k+2}(i)
+    &=\cos\left(\frac{i}{10000^{2k/d}}\right),
+    \end{aligned}
+    \qquad k=0,\ldots,\frac d2-1.
+    }
+    \]
+    Here:
+    \(i\): patch position—\(i=1\) denotes the most recent patch in RAVEN,
+    \(k\): index of a sine-cosine pair,
+    \(d\): embedding dimension,
+    \(10000\): a conventional fixed constant controlling the range of frequencies.
+    Equivalently, with \(\omega_k=10000^{-2k/d}\),
+    \[
+    \operatorname{PE}(i)=
+    \begin{bmatrix}
+    \sin(\omega_0i)\\
+    \cos(\omega_0i)\\
+    \sin(\omega_1i)\\
+    \cos(\omega_1i)\\
+    \vdots
+    \end{bmatrix}
+    \in\mathbb R^d.
+    \]
+\end{itemize}
+
+\newpage
+\subsection{Local branch: Patch-weighted MoE}
+The local branch answers two questions: “How much recent history should each expert examine?” and “How should we combine what the experts learn?”
+
+\subsubsection*{Patch importance scoring: assign a relative importance to each patch and channel}
+\textbf{Problem}: We need an input-dependent signal for deciding how far back the experts should look. We use a lightweight two-layer MLP $\phi$ with GeLU activation assigned to each patch a scalar score:
+\[
+s_i=\phi(e_i) = W_2 \text{GeLU}(W_1 e_i+b_1)+b2\in\mathbb R.
+\]
+where, for hidden dimension \(m\),
+\[
+W_1\in\mathbb R^{m\times d},
+\quad b_1\in\mathbb R^m,
+\quad W_2\in\mathbb R^{1\times m},
+\quad b_2\in\mathbb R.
+\]
+GeLU supplies nonlinearity: the scoring function can learn more than a simple weighted sum of the embedding coordinates.
+The raw scores for each channel and patch are then passed through softmax:
+\[
+\boxed{
+\widetilde s_i
+=
+\frac{\exp(s_i)}
+{\sum_{j=1}^{N}\exp(s_j)}.
+}
+\]
+
+\begin{notebox}
+Input: \(N\times d\) patch embeddings.\\
+Output: \(N\) positive importance values summing to one. \\
+Purpose: provide the signal that controls window selection.
+\end{notebox}
+
+\noindent
+\subsubsection*{CIT routing: convert importance scores into nested windows}
+\textbf{Problem}: A collection of importance scores does not yet tell an expert which observations to process. CIT means \textbf{Cumulative Importance Thresholding}.
+
+\begin{notebox}
+Starting from the \textbf{most recent} patch, we calculate cumulative importance
+\[
+\Psi_i=\sum_{j=1}^{i}\widetilde s_j.
+\]
+We define $K$ ordered threshold $0<\tau_1<\cdots<\tau_K\le 1$,
+the window selected for each threshold is given by 
+\[
+\boxed{
+G_k=\{i:\Psi_i\leq\tau_k\}.
+}
+\]
+We then define the length of window as 
+\[
+\ell_k=|G_k|.
+\]     
+which is the number of patches assigned to expert \(k\).
+\end{notebox}
+
+For example, 
+\begin{table}[htbp]
+    \centering
+    \label{tab:patch_importance}
+    \begin{tabular}{ccc}
+        \hline
+        Patch $i$ & Importance $\widetilde{s}_i$ & Cumulative Importance $\Psi_i$ \\
+        \hline
+        1 & 0.20 & 0.20 \\
+        2 & 0.15 & 0.35 \\
+        3 & 0.15 & 0.50 \\
+        4 & 0.20 & 0.70 \\
+        5 & 0.15 & 0.85 \\
+        6 & 0.15 & 1.00 \\
+        \hline
+    \end{tabular}
+\end{table}
+The default expert thresholds are
+\[
+\tau_1=0.3,\qquad \tau_2=0.6,\qquad \tau_3=0.9.
+\]
+Thus,
+\[
+G_1=\{1\},\qquad
+G_2=\{1,2,3\},\qquad
+G_3=\{1,2,3,4,5\}.
+\]
+Here,
+\[
+(\ell_1,\ell_2,\ell_3)=(1,3,5).
+\]
+With ten observations per patch, the experts receive histories of 10, 30, and 50 observations. These window are nested as cumulative importance increases as we move backwards through the history, and the thresholds are ordered. Therefore,
+\[
+G_1\subseteq G_2\subseteq G_3.
+\]
+Every window starts at the most recent patch. A longer window contains the entire shorter window.
+
+\textbf{Adaptivity of window}. If recent patches receive most of the importance, the cumulative sum rises rapidly, producing shorter windows. If importance is more spread out, the cumulative sum rises more slowly, allowing longer windows.
+Therefore, \textbf{The thresholds remain fixed; the lengths change with the input}.
+
+A boundary issue in the paper: the written rule excludes the patch that first crosses the threshold. If \(\widetilde s_1>\tau_1\), expert 1 receives no patches. A practical implementation needs a nonempty-window convention; it is not supplied by this equation alone.
+\begin{notebox}
+Input: importance values and fixed thresholds.\\
+Output: \(K\) nested index sets \(G_k\), with variable lengths \(\ell_k\).\\
+Purpose: adapt how much history each expert sees while preserving temporal continuity.
+\end{notebox}
+
+\noindent
+\subsubsection*{\textbf{Scale-specialized experts: extract patterns from each selected history.}}
+
+\textbf{Problem.}
+Selecting a historical window does not itself extract predictive
+information. Each selected sequence must be processed to learn
+relationships between its patches.
+
+Expert $k$ receives $\ell_k$ patches:
+\[
+E_k = E[G_k,:]
+\in \mathbb{R}^{\ell_k \times d},
+\]
+where $G_k$ is the selected patch-index set,
+$\ell_k = |G_k|$, and $d$ is the embedding dimension.
+Each sequence is processed by an independent three-layer
+Transformer encoder:
+\[
+\boxed{
+h_k = \operatorname{Encoder}_k(E_k)
+\in \mathbb{R}^{\ell_k \times d}.
+}
+\]
+Here, ``independent'' means that the experts have separate
+trainable parameters; it does not imply statistically
+independent outputs.
+Since $G_1 \subseteq \cdots \subseteq G_K$, expert $1$ receives
+the shortest selected history, while expert $K$ receives the
+longest. This encourages specialization in different temporal
+scales, although distinct learned behaviour is not guaranteed.
+Unlike routing individual tokens to experts according to their
+content, RAVEN assigns each expert a contiguous historical
+window whose length depends on learned patch-importance scores.
+
+\medskip
+\textbf{Encoder structure.}
+A three-layer Transformer encoder applies three encoder blocks
+consecutively:
+\[
+H_k^{(0)} = E_k,
+\qquad
+H_k^{(s)}
+=
+\operatorname{Block}_{k,s}\!\left(H_k^{(s-1)}\right),
+\quad s=1,2,3,
+\]
+with
+\[
+h_k = H_k^{(3)}.
+\]
+Every block preserves the shape $\ell_k \times d$, and the
+blocks have separate trainable parameters.
+
+The following equations describe a standard post-normalization
+Transformer block, with dropout omitted for clarity.
+RAVEN does not fully specify its attention-head configuration
+or normalization order.
+
+\medskip
+\textbf{(a) Self-attention within each head.}
+For one encoder block, denote its input by
+\[
+H \in \mathbb{R}^{\ell_k \times d}.
+\]
+For attention head $m=1,\ldots,M$, construct
+\[
+Q_m = HW_{Q,m},
+\qquad
+K_m = HW_{K,m},
+\qquad
+V_m = HW_{V,m}.
+\]
+Assuming a common query, key, and value dimension $d_h$,
+\[
+W_{Q,m},W_{K,m},W_{V,m}
+\in \mathbb{R}^{d \times d_h},
+\]
+so that
+\[
+Q_m,K_m,V_m
+\in \mathbb{R}^{\ell_k \times d_h}.
+\]
+These projection matrices are specific to the expert, layer,
+and head; the expert and layer indices are suppressed here.
+The attention weights are
+\[
+A_m
+=
+\operatorname{softmax}_{\mathrm{row}}
+\left(
+\frac{Q_mK_m^\top}{\sqrt{d_h}}
+\right)
+\in \mathbb{R}^{\ell_k \times \ell_k}.
+\]
+The element $(A_m)_{ij}$ determines how much patch $i$ draws
+from the value vector of patch $j$, and
+\[
+\sum_{j=1}^{\ell_k}(A_m)_{ij}=1.
+\]
+The output of head $m$ is
+\[
+O_m = A_mV_m
+\in \mathbb{R}^{\ell_k \times d_h}.
+\]
+Thus, self-attention allows each patch to incorporate information
+from other patches in the selected historical window.
+
+\medskip
+\textbf{(b) Combine the attention heads.}
+The head outputs are concatenated along the feature dimension
+and projected back to dimension $d$:
+\[
+T
+=
+\operatorname{Concat}(O_1,\ldots,O_M)W_O
+\in \mathbb{R}^{\ell_k \times d},
+\]
+where
+\[
+\operatorname{Concat}(O_1,\ldots,O_M)
+\in \mathbb{R}^{\ell_k \times (Md_h)},
+\qquad
+W_O \in \mathbb{R}^{(Md_h)\times d}.
+\]
+
+For single-head attention, $M=1$.
+The choices $d_h=d$ for one head and $Md_h=d$ for multiple
+heads are conventional, but not mathematically required:
+the output projection $W_O$ restores the feature dimension
+to $d$.
+Different heads can learn different relationships between
+patches, although they are not explicitly assigned named
+financial roles.
+
+\medskip
+\textbf{(c) First residual connection and layer normalization.}
+The attention output is added to the block input:
+\[
+U = \operatorname{LN}_1(H+T)
+\in \mathbb{R}^{\ell_k \times d}.
+\]
+The residual connection provides a direct path for the
+previous representation. Layer normalization operates
+separately on each patch, across its $d$ feature coordinates,
+rather than across the temporal dimension.
+
+\medskip
+\textbf{(d) Position-wise feedforward transformation.}
+A feedforward network transforms each row of $U$:
+\[
+F
+=
+\operatorname{FFN}(U)
+=
+\sigma(UW_1+b_1)W_2+b_2,
+\]
+where
+\[
+W_1 \in \mathbb{R}^{d\times d_{\mathrm{ff}}},
+\qquad
+W_2 \in \mathbb{R}^{d_{\mathrm{ff}}\times d},
+\]
+and
+\[
+b_1 \in \mathbb{R}^{d_{\mathrm{ff}}},
+\qquad
+b_2 \in \mathbb{R}^{d}.
+\]
+Biases are broadcast across rows, and $\sigma$ is a nonlinear
+activation. The same feedforward transformation is applied
+to every patch within the block, giving
+\[
+F \in \mathbb{R}^{\ell_k \times d}.
+\]
+Attention mixes information across patches, whereas the
+feedforward network transforms features within each patch.
+
+\medskip
+\textbf{(e) Second residual connection and layer normalization.}
+The complete encoder-block output is
+\[
+\boxed{
+H_{\mathrm{next}}
+=
+\operatorname{LN}_2(U+F)
+\in \mathbb{R}^{\ell_k \times d}.
+}
+\]
+This complete output becomes the input to the next encoder
+block. In particular, $O_m=A_mV_m$ is only an intermediate
+attention-head output, not the output of the full layer.
+
+For the post-normalization arrangement, one complete block is
+therefore
+\[
+\boxed{
+\begin{aligned}
+U
+&=
+\operatorname{LN}_1
+\left(H+\operatorname{MHA}(H)\right),\\
+H_{\mathrm{next}}
+&=
+\operatorname{LN}_2
+\left(U+\operatorname{FFN}(U)\right).
+\end{aligned}
+}
+\]
+
+\medskip
+\textbf{Summary.}
+Each expert applies three consecutive Transformer encoder
+blocks to its selected historical window:
+\[
+E_k
+\longrightarrow H_k^{(1)}
+\longrightarrow H_k^{(2)}
+\longrightarrow H_k^{(3)}=h_k.
+\]
+The input and output both have shape $\ell_k\times d$, but
+their meanings differ: $E_k$ contains the initial patch
+embeddings, whereas $h_k$ contains context-aware patch
+representations. Each row of $h_k$ can depend on all patches
+within that expert's selected window.
+
+The encoder does not yet produce a return prediction.
+Its output $h_k$ is subsequently pooled into an expert
+summary vector $z_k\in\mathbb{R}^{d}$ for aggregation.
+
+\noindent
+\subsubsection*{Shape-aligned pooling: give every expert the same output size}
+
+\textbf{Problem}. Since different experts have different length of look-back window $l_k$, the output matrices from experts are different dimensions $l_k\times d$, for $k=0,1,\cdots, K$. These matrices cannot be added directly, RAVEN averages each expert's output over its patch dimension:
+\[
+\boxed{
+z_k=\frac1{\ell_k}
+\sum_{i=1}^{\ell_k}(h_k)_{i,:}
+\in\mathbb R^d.
+}
+\]
+Then all experts now output vectors of same dimension $d$.
+\begin{notebox}
+Input: variable-length matrices \(h_k\in\mathbb R^{\ell_k\times d}\). \\
+Output: fixed-size vectors \(z_k\in\mathbb R^d\). \\
+Purpose: make outputs from different window lengths compatible for aggregation.
+\end{notebox}
+
+\noindent
+\subsubsection*{Correlation-Aware Weighting (CAW): combine experts while reducing redundancy}
+
+\textbf{Problem}: The windows overlap, so multiple experts may produce similar information. Simply combining them can give repeated information too much influence.
+
+First, compute cosine similarity:
+\[
+R_{jk}
+=
+\frac{z_j^\top z_k}
+{\|z_j\|_2\|z_k\|_2},
+\qquad
+R\in\mathbb R^{K\times K}.
+\]
+For nonzero vectors:
+\[
+R_{jk}=1:\text{same direction},\qquad
+R_{jk}=0:\text{orthogonal},\qquad
+R_{jk}=-1:\text{opposite directions}.
+\]
+This measures similarity between feature vectors for the current input; it is not a Pearson correlation estimated across historical dates.
+Next, assign each expert a redundancy score:
+\[
+r_k=\sum_{j\ne k}\max(R_{jk},0).
+\]
+A large \(r_k\) means expert \(k\) points in a similar direction to several other experts.
+The final normalized weight is
+\[
+\boxed{
+w_k=
+\frac{\alpha_k e^{-\lambda r_k}}
+{\sum_{j=1}^{K}\alpha_j e^{-\lambda r_j}}.
+}
+\]
+Here \(\alpha_k\): initial routing confidence in expert \(k\),
+\(\lambda\geq0\): learned strength of the redundancy penalty,
+\(w_k\): final expert weight.
+
+Hence, for each expert, we have a weight which penalize the redundancy, combining the weight $w_k$ and averaged vector $z_k$, we have the local representation
+\[
+\boxed{
+z_{\mathrm{local}}=\sum_{k=1}^{K}w_kz_k
+\in\mathbb R^d.
+}
+\]
+This illustrates redundancy adjustment, not a guarantee of optimal weighting: being different does not necessarily mean being useful. The confidence term and training objective also matter. The paper does not clearly specify how \(\alpha_k\) is computed. It also needs numerical safeguards for zero or nearly zero vector norms.
+\begin{notebox}
+Input: \(K\) vectors of dimension \(d\), plus routing confidences $\alpha_k$. \\
+Output: one vector \(z_{\mathrm{local}}\in\mathbb R^d\). \\
+Purpose: combine experts while penalizing repeated representation directions.
+\end{notebox}
+
+\noindent
+\subsection{Global Compressed Representation (GCR): a summary of the full historical context}
+
+\textbf{Problem}: The local experts examine selected windows. Older patches may be omitted from every expert, even though they could provide useful context.
+
+The GCR branch processes the full embedded sequence
+\[
+E=
+\begin{bmatrix}
+e_1^\top\\
+\vdots\\
+e_N^\top
+\end{bmatrix}
+\in\mathbb R^{N\times d}.
+\]
+Here ``Global'' means \textbf{all available patches within \(L_{\max}\)}, not all market history.
+The paper defines two operations:
+\[
+\boxed{
+E_{\mathrm{sa}}=\operatorname{SelfAttn}(E)
+\in\mathbb R^{N\times d},
+}
+\]
+\[
+\boxed{
+z_{\mathrm{global}}
+=\operatorname{AvgPool}(E_{\mathrm{sa}})
+\in\mathbb R^d.
+}
+\]
+Self-attention lets the patches exchange information.
+A standard single-head attention calculation illustrating this operation is
+\[
+Q=EW_Q,\qquad K_{\mathrm{att}}=EW_K,\qquad V=EW_V,
+\]
+\[
+A_{\mathrm{global}}
+=
+\operatorname{softmax}_{\mathrm{row}}
+\left(
+\frac{QK_{\mathrm{att}}^\top}{\sqrt{d_q}}
+\right)
+\in\mathbb R^{N\times N},
+\]
+\[
+O=A_{\mathrm{global}}V.
+\]
+For every patch \(i\),
+\[
+o_i=\sum_{j=1}^{N}(A_{\mathrm{global}})_{ij}v_j.
+\]
+Thus, a recent patch can incorporate information from much older patches, and vice versa.
+The output is projected to dimension \(d\) if necessary. The paper's architecture figure also depicts a residual addition. Its shorthand \(\operatorname{SelfAttn}(E)\) should not be taken to specify every implementation detail.
+Unlike the local experts, GCR is described as a self-attention layer, not another explicitly specified three-layer Transformer encoder.
+
+After the self-attention, the GCR branch uses average pooling to compress the sequence. For each feature $q$ in the $D$-dimensional vector,
+\[
+(z_{\mathrm{global}})_q
+=
+\frac1N\sum_{i=1}^{N}(E_{\mathrm{sa}})_{i,q}.
+\]
+or example, if \(N=12\) and \(d=32\),
+\[
+E\in\mathbb R^{12\times32}
+\longrightarrow
+E_{\mathrm{sa}}\in\mathbb R^{12\times32}
+\longrightarrow
+z_{\mathrm{global}}\in\mathbb R^{32}.
+\]
+Here we avaerge contextualized feature vectors over the different patches, not raw prices or returns.
+Even though pooling uses equal weights, attention has already mixed information unequally. For the simplified case \(E_{\mathrm{sa}}=AV\),
+\[
+z_{\mathrm{global}}
+=
+\sum_{j=1}^{N}
+\underbrace{\left(\frac1N\sum_{i=1}^{N}A_{ij}\right)}_{\text{effective weight on value }j}
+v_j.
+\]
+Consequently, equal averaging of the attention outputs does not mean equal weighting of the original value vectors.
+Compression is also not lossless: GCR aims to retain useful broad context, rather than every detail.
+
+\begin{notebox}
+Input:	Full embedded history \(E\in\mathbb R^{N\times d}\) \\
+Output:	Global summary \(z_{\mathrm{global}}\in\mathbb R^d\)\\
+Purpose:	Complement selective expert windows with information from the full available history
+\end{notebox}
+
+
+
+\subsection{Concatenation and prediction: combine the local experts and the global representation}
+
+\textbf{Problem}: We now have two representations, but neither is yet a return forecast:
+\[
+z_{\mathrm{local}}\in\mathbb R^d,
+\qquad
+z_{\mathrm{global}}\in\mathbb R^d.
+\]
+The local vector reflects the combined experts. The global vector summarizes the full historical context.
+We define
+\[
+u=
+\operatorname{Concat}
+(z_{\mathrm{local}},z_{\mathrm{global}})
+=
+\begin{bmatrix}
+z_{\mathrm{local}}\\
+z_{\mathrm{global}}
+\end{bmatrix}
+\in\mathbb R^{2d}.
+\]
+For instance,
+\[
+z_{\mathrm{local}}=
+\begin{bmatrix}1\\2\end{bmatrix},
+\qquad
+z_{\mathrm{global}}=
+\begin{bmatrix}3\\4\end{bmatrix}
+\quad\Rightarrow\quad
+u=
+\begin{bmatrix}1\\2\\3\\4\end{bmatrix}.
+\]
+Concatenation preserves both vectors separately. Adding them would immediately merge their corresponding coordinates.
+After concatenation, we use the MLP to predict the cumulative log return:
+\[
+\boxed{
+\widehat y_t^{(H)}
+=
+\operatorname{MLP}(u)
+\in\mathbb R.
+}
+\tag{13}
+\]
+An illustrative one-hidden-layer implementation is
+\[
+a=\sigma(W_1u+b_1)\in\mathbb R^m,
+\]
+\[
+\widehat y_t^{(H)}=w_2^\top a+b_2,
+\]
+where
+$
+W_1\in\mathbb R^{m\times2d},
+w_2\in\mathbb R^m.
+$
+This explicit MLP is an example, not a confirmed specification of the paper's prediction head.
+Partitioning its first weight matrix gives
+\[
+W_1=[W_{\mathrm{local}},W_{\mathrm{global}}], \quad 
+W_1u
+=
+W_{\mathrm{local}}z_{\mathrm{local}}
++
+W_{\mathrm{global}}z_{\mathrm{global}}.
+\]
+The model therefore learns how to use each branch. The nonlinear activation allows more flexible combinations than a fixed weighted average.
+
+The target remains
+\[
+y_t^{(H)}
+=
+\ln\left(\frac{C_{t+H}}{C_t}\right).
+\]
+For multiple horizons \(H_1,\ldots,H_M\), the head can output one forecast per horizon.
+
+\begin{notebox}
+Input: Two vectors in \(\mathbb R^d\)\\
+Intermediate: Concatenated vector \(u\in\mathbb R^{2d}\)\\
+Output:	Predicted cumulative log return \(\widehat y_t^{(H)}\in\mathbb R\)\\
+Purpose: Learn a prediction from complementary local and global information
+\end{notebox}
+
+
+\subsection{Training objective}
+RAVEN's training objective combines forecast accuracy with preferences about how the model should use its experts. The router should avoid concentrating on too few patches, and the experts should avoid learning identical representations. The objective is 
+\[
+\boxed{
+\mathcal L
+=
+\mathcal L_{\mathrm{MSE}}
++
+\lambda_{\mathrm{ent}}\mathcal L_{\mathrm{ent}}
++
+\lambda_{\mathrm{div}}\mathcal L_{\mathrm{div}}.
+}
+\]
+The paper uses \(\lambda_{\mathrm{ent}}=0.1\) and \(\lambda_{\mathrm{div}}=0.01\). Below we describe each term in detail.
+
+\textbf{Problem}: The architecture defines how inputs become predictions, but we still need a criterion for choosing its parameters.
+For each historical example, we have
+\[
+X_t\in\mathbb R^{L_{\max}\times D},
+\qquad
+y_t^{(H)}
+=
+\ln\left(\frac{C_{t+H}}{C_t}\right).
+\]
+The input contains information available through time \(t\); the label describes the subsequently realised return.
+The model predicts
+\[
+\widehat y_t^{(H)}=f_\theta(X_t),
+\]
+where \(\theta\) includes trainable embeddings, scoring networks, expert encoders, the GCR branch, and the prediction head.
+Training seeks parameters that minimize an empirical objective:
+\[
+\theta^*\approx\arg\min_\theta\mathcal L(\theta).
+\]
+Low training loss is useful only if the learned relationship generalizes to unseen periods.
+\begin{notebox}
+Input: historical input-target pairs \((X_t,y_t^{(H)})\).\\
+Output: fitted parameters \(\theta\).\\
+Purpose: learn a mapping from observed history to future returns.
+\end{notebox}
+
+
+
+
+
+
+
+\subsubsection{Forecasting loss}
+\textbf{Problem}: We need to measure how far each predicted return is from its realised value. 
+For a batch of $B$ examples, RAVEN uses mean squared error (MSE):
+\[
+\boxed{
+\mathcal L_{\mathrm{MSE}}
+=
+\frac1B\sum_{b=1}^{B}
+\left(
+f_\theta(X_b)-y_b^{(H)}
+\right)^2
+=
+\frac1B\sum_{b=1}^{B}
+\left(
+\widehat{y}_b^{(H)}-y_b^{(H)}
+\right)^2.}
+\]
+Here \(b\) indexes training examples. 
+\[
+\boxed{
+\text{One example}
+=
+\left(
+\text{stock }a\text{’s history through }t,\;
+\text{its realised return from }t\text{ to }t+H
+\right).
+}
+\]
+Hence, a batch can be seen as a collection of different equity returns over a period of time. 
+or example, a hypothetical batch could be:
+\begin{table}[htbp]
+\centering
+\label{tab:batch_example}
+\begin{tabular}{ccccc}
+\toprule
+Batch Index $b$ & Stock & Forecast Date & Input & Label \\
+\midrule
+1 & A & $t_1$ & $X_{A,t_1}$ & $Y_{A,t_1}$ \\
+2 & B & $t_1$ & $X_{B,t_1}$ & $Y_{B,t_1}$ \\
+3 & A & $t_2$ & $X_{A,t_2}$ & $Y_{A,t_2}$ \\
+4 & C & $t_3$ & $X_{C,t_3}$ & $Y_{C,t_3}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Since we are minimizing the MSE of entire batches, the model learns \textbf{a shared prediction rule across examples}. Meanwhile, this is also not the same as predicting the average return of the batch. Each example receives its own forecast.
+Indeed,
+\[
+\frac1B\sum_b(\widehat Y_b-Y_b)^2
+\neq
+\left(\frac1B\sum_b\widehat Y_b-\frac1B\sum_bY_b\right)^2.
+\]
+The right-hand expression would allow positive and negative errors to cancel; MSE does not.
+ 
+The MSE derivative is simply:
+\[
+\frac{\partial\mathcal L_{\mathrm{MSE}}}{\partial\widehat y_b}
+=
+\frac2B(\widehat y_b-y_b).
+\]
+Thus, larger errors supply larger output-level correction signals. Meanwhile, the MSE targets the conditional expected return 
+\[
+\widehat{Y}_{\text{ideal}} \approx \E\left[Y|X=x\right]
+\]
+\begin{notebox}
+    Suppose that the observed history of market state is $X=x$, and the model prediction is $\widehat{Y}$, and $Y$ is the actual return which is probabilistic. Minimize the MSE is equivalent to minimize the \textbf{conditional expected squared error}: 
+    \[J_x(\widehat{Y})=\E[(Y-\widehat{Y})^2|X=x]\]
+We define the true expected value of $Y$ as $\mu(x)=\E[Y|X=x]$, then we have
+\[
+Y-\widehat{Y}=(Y-\mu(x))+(\mu(x)-\widehat{Y}).
+\] 
+The conditional expected squared error can be decomposed as
+\[
+J_x(\widehat{Y}) = \mathbb E[(Y-\widehat{Y})^2\mid X=x]
+=
+\operatorname{Var}(Y\mid X=x)
++
+(\mu(x)-\widehat{Y})^2.
+\]
+Then the ideal model output is the one that minimizes the conditional expected squared error, which satisfies
+\[
+\frac{\partial J_x(\hat{Y})}{\partial \widehat{Y}} = 2(\widehat{Y} - \mu(x)) = 0 \Rightarrow \widehat{Y} = \mu(x) = \E[Y|X=x].
+\]
+The second derivative $\partial^2 J_x(\hat{Y})/\partial \widehat{Y}^2 = 2 > 0$, which indicates that the solution is a minimum. Therefore, \textbf{minimizing the MSE leads to the model output converging to the conditional expected return given the observed history}.
+\end{notebox}
+
+
+\textbf{Limitation of MSE}: Large errors and extreme observations receive substantial influence.
+It measures numerical forecast accuracy, not directly directional accuracy or ranking quality.
+
+\subsubsection{Regularization}
+\textbf{Problem}: The final prediction can fit the training data while the model's internal structure behaves poorly. Regularization potentially improving the model's generalization by encouraging desirable internal behaviour. The paper identifies three potential issues:
+
+\begin{itemize}
+    \item The router can assign nearly all importance to a few patches.
+    \item Different experts can learn almost identical representations.
+    \item Extra model capacity can fit accidental historical patterns.
+\end{itemize}
+
+A regularizer adds a preference beyond immediate prediction accuracy:
+\[
+\mathcal L
+=
+\underbrace{\mathcal L_{\mathrm{prediction}}}_{\text{fit observed targets}}
++
+\underbrace{\lambda\mathcal R}_{\text{encourage desired behaviour}}.
+\]
+It is a \textbf{soft penalty}, not a hard constraint. The optimizer can accept a larger regularization cost if the reduction in prediction error compensates for it.
+
+
+
+
+\subsubsection{Router entropy regularization}
+\textbf{Problem}: the expert router is assigned according to the importance scores of different patches,
+\[
+p_i\equiv\widetilde s_i
+=
+\frac{e^{s_i}}{\sum_j e^{s_j}},
+\qquad
+\sum_i p_i=1.
+\]
+Suppose
+\[
+p\approx[1,0,\ldots,0].
+\]
+Then cumulative importance almost entirely rises within the newest patch, even though we have ordered thresholds, the set of patches assigned to each expert can only be the newest patch nearly exclusively. This undermines the intended separation between short, medium and long context experts. 
+
+RAVEN counteract this with a negative-entropy penalty:
+\[
+\boxed{
+\mathcal L_{\mathrm{ent}}
+=
+\sum_{i=1}^{N}\widetilde s_i\log \widetilde s_i = -\mathcal{H}(\widetilde s).
+}
+\]
+The training minimize the negative entropy, which encourages \textbf{maximizing the entropy of the importance distribution}. This encourages the router to assign nonzero importance to multiple patches, rather than concentrating on a single patch.
+The intended balance is to prevent extreme concentration while retaining forecast-relevant variation.
+
+\textbf{Trade-off}: too much regularization makes routing nearly uniform and less adaptive.
+
+\subsubsection{Expert diversity regularization}
+\textbf{Problem}: Even if experts receive different windows, they may learn the same representation due the nested structure of windows. 
+
+RAVEN measures similarity using
+\[
+R_{jk}
+=
+\frac{z_j^\top z_k}{\|z_j\|_2\|z_k\|_2}
+\]
+and penalizes
+\[
+\boxed{
+\mathcal L_{\mathrm{div}}
+=
+\|R-I_K\|_F^2.
+}
+\]
+The experts see overlapping information and are trained toward the same final target. Without an additional preference, they can converge to similar solutions.
+The diversity term rewards solutions in which different experts contribute different feature directions. The prediction loss simultaneously encourages those directions to be useful.
+
+\subsubsection{Full loss function}
+A batch-explicit version, averaging both regularizers over examples, is
+\[
+\boxed{
+\begin{aligned}
+\mathcal L(\theta)
+={}&
+\frac1B\sum_{b=1}^{B}(\widehat y_b-y_b)^2\\
+&+
+\frac{\lambda_{\mathrm{ent}}}{B}
+\sum_{b=1}^{B}\sum_{i=1}^{N}
+p_{b,i}\log p_{b,i}\\
+&+
+\frac{\lambda_{\mathrm{div}}}{B}
+\sum_{b=1}^{B}
+\|R_b-I_K\|_F^2.
+\end{aligned}
+}
+\]
+Its reported auxiliary weights are
+$
+\lambda_{\mathrm{ent}}=0.1,
+\lambda_{\mathrm{div}}=0.01.
+$
+These are trade-off coefficients, not percentages of importance. Because the entropy term can be negative, the total objective can be negative without indicating an error. Adding a fixed constant \(\lambda_{\mathrm{ent}}\log N\) would shift the reported value without changing training.
+A training iteration performs:
+\begin{enumerate}
+    \item Forward computation: produce patch importance, expert representations, the GCR summary, and the return forecast.
+    \item Loss evaluation: calculate prediction error and both regularizers.
+    \item Backpropagation: calculate gradients through differentiable paths.
+    \item Parameter update: use those gradients to modify the model.
+\end{enumerate}
+The paper reports AdamW optimization for 60 epochs with cosine annealing of the learning rate.
+Hard CIT window selection is discrete. Its index changes do not directly supply ordinary backpropagation gradients to the scoring network.
+
+\begin{table}[htbp]
+\centering
+\caption{Summary of Training Objective Components}
+\label{tab:training_objective}
+\small
+\begin{tabularx}{\textwidth}{l X X X}
+\toprule
+\textbf{Component} & \textbf{Input} & \textbf{Output} & \textbf{Intended Purpose} \\
+\midrule
+MSE
+& Predictions and realised returns
+& Squared-error loss
+& Learn accurate conditional-mean forecasts \\
+
+Negative entropy
+& Patch-importance distribution
+& Concentration-related penalty
+& Discourage routing toward very few patches \\
+
+Expert diversity
+& Expert representation directions
+& Orthogonality penalty
+& Discourage representational collapse \\
+
+Weighted total
+& All three terms
+& One optimization objective
+& Balance forecast accuracy with the intended use of the architecture \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+
+\chapter{Training Data}
+
+\section{Feature engineering}
+To capture both stock dynamic and overall market state, we adopt the feature input for the stock $i$ on day $t$:
+\[
+\mathbf x_{i,t}=
+\begin{bmatrix}
+\mathbf x^{\mathrm{stock}}_{i,t}\\
+\mathbf x^{\mathrm{context}}_{i,t}
+\end{bmatrix}
+\in\mathbb R^{64}.
+\]
+Here we consider 64 features with 44 stock-specific features and 20 market features. The notations are given in the table \ref{tab:market_notation}.
+
+
+\begin{table}[htbp]
+    \centering
+    \caption{Notation and Definitions of Market Variables}
+    \label{tab:market_notation}
+    \renewcommand{\arraystretch}{1.5}
+    \begin{tabular}{ll}
+        \toprule
+        \textbf{Symbol} & \textbf{Definition} \\
+        \midrule
+        $O,H,L,C$
+            & Daily open, high, low, and close price\\
+        $P^{\mathrm{adj}}$
+            & Corporate-action-adjusted price \\
+        $r_{i,t}$
+            & Adjusted close-to-close log return \\
+        $V_{i,t}$
+            & Daily traded shares \\
+        $A_{i,t}$
+            & Daily traded notional (CNY) \\
+        $N_{i,t}^{\mathrm{float}}$
+            & Point-in-time free-float shares \\
+        $M_{i,t}$
+            & Point-in-time free-float market capitalization \\
+        $b_{j,k},\,a_{j,k}$
+            & Bid/ask prices at order-book level $j$ \\
+        $B_{j,k},\,A_{j,k}$
+            & Bid/ask displayed quantities \\
+        $m_k$
+            & Best-quote midpoint \\
+        $s_k$
+            & Best-quote spread, $a_{1,k}-b_{1,k}$ \\
+        $r_{M,t}$
+            & CSI 300 benchmark daily log return \\
+        $r_{G(i),t}$
+            & Industry return for stock $i$ \\
+        $\mathcal{U}_t$
+            & Eligible, historically available stock universe \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\paragraph{Data-source abbreviations}
+\begin{itemize}
+    \item Q: Quote snapshots,
+    \item D: Validated daily OHLCV/notional data, whether independently sourced or reconstructed from Q
+    \item R: Point-in-time corporate actions, shares, capitalization or security reference
+    \item B: CSI 300 benchmark history
+    \item I: Point-in-time industry classifications and industry returns
+    \item U: Historical eligible equity universe and same-day cross-sectional aggregates
+\end{itemize}
+
+\section{Stock-specific features}
+
+\subsection{Daily price, returns and momentum}
+
+This section defines the first twelve stock-level features
+used to construct the daily input vector
+$\bm{x}_{i,t}^{\mathrm{stock}}$.
+
+Throughout this section, let
+\[
+P_{i,t}=C_{i,t}^{\mathrm{adj}},
+\qquad
+r_{i,t}=\log\frac{P_{i,t}}{P_{i,t-1}},
+\]
+where $C_{i,t}^{\mathrm{adj}}$ is the
+corporate-action-adjusted closing price.
+Define the $n$-day momentum and moving average as
+\begin{align}
+\operatorname{Mom}_n(i,t)
+&=\log\frac{P_{i,t}}{P_{i,t-n}},
+\\
+\operatorname{MA}_n(P)_{i,t}
+&=\frac{1}{n}\sum_{j=0}^{n-1}P_{i,t-j}.
+\end{align}
+
+The data-source abbreviations are:
+\begin{itemize}
+    \item \textbf{D}: Daily OHLCV and traded notional data.
+    \item \textbf{R}: Rolling historical daily data.
+    \item \textbf{Q}: Validated transaction-derived
+          quantities, including VWAP.
+\end{itemize}
+
+\begingroup
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.25}
+
+\begin{longtable}{@{}
+    p{27mm}
+    p{46mm}
+    p{53mm}
+    p{40mm}
+    @{}}
+
+\caption{Stock-level daily price and momentum features
+(F01--F12).}
+\label{tab:stock_price_features}\\
+
+\toprule
+\textbf{ID / Feature}
+&
+\textbf{Mathematical definition}
+&
+\textbf{Economic interpretation and predictive hypothesis}
+&
+\textbf{Source, units, processing and caveats}
+\\
+\midrule
+\endfirsthead
+
+\multicolumn{4}{l}{%
+\small\itshape Table \thetable\ continued from previous page}\\
+\toprule
+\textbf{ID / Feature}
+&
+\textbf{Mathematical definition}
+&
+\textbf{Economic interpretation and predictive hypothesis}
+&
+\textbf{Source, units, processing and caveats}
+\\
+\midrule
+\endhead
+
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}
+\\
+\endfoot
+
+\bottomrule
+\endlastfoot
+
+% ---------------------------------------------------
+% F01
+% ---------------------------------------------------
+\textbf{F01}\par
+Normalized open
+&
+$\displaystyle
+\log\frac{O_{i,t}^{\mathrm{adj}}}
+{C_{i,t-1}^{\mathrm{adj}}}
+$
+&
+Opening repricing relative to the previous close.
+Captures overnight information absorption and potential
+subsequent continuation or reversal.
+&
+D, R.\par
+Signed log ratio.\par
+Sensitive to overnight gaps, corporate actions,
+and exceptional opening prints.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F02
+% ---------------------------------------------------
+\textbf{F02}\par
+Normalized high
+&
+$\displaystyle
+\log\frac{H_{i,t}^{\mathrm{adj}}}
+{C_{i,t-1}^{\mathrm{adj}}}
+$
+&
+Maximum intraday upside excursion relative to the
+previous close. May reflect buying pressure,
+breakout attempts, or failed upward movements.
+&
+D, R.\par
+Signed log ratio.\par
+Sensitive to isolated extreme prints and
+daily price-limit mechanisms.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F03
+% ---------------------------------------------------
+\textbf{F03}\par
+Normalized low
+&
+$\displaystyle
+\log\frac{L_{i,t}^{\mathrm{adj}}}
+{C_{i,t-1}^{\mathrm{adj}}}
+$
+&
+Maximum intraday downside excursion relative to the
+previous close. May reveal selling pressure,
+downward volatility, and price rejection.
+&
+D, R.\par
+Signed log ratio.\par
+Sensitive to extreme prints,
+illiquidity, and price-limit events.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F04
+% ---------------------------------------------------
+\textbf{F04}\par
+Daily log return
+&
+$\displaystyle
+r_{i,t}
+=
+\log\frac{P_{i,t}}{P_{i,t-1}}
+$
+&
+One-day close-to-close return. Captures the
+most recent price movement and may predict
+short-term momentum or reversal.
+&
+D, R.\par
+Signed log return.\par
+Primary return statistic.
+Algebraically related to F01 and F05.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F05
+% ---------------------------------------------------
+\textbf{F05}\par
+Intraday return
+&
+$\displaystyle
+\log\frac{C_{i,t}^{\mathrm{adj}}}
+{O_{i,t}^{\mathrm{adj}}}
+$
+&
+Net price movement during the regular trading
+session. Measures intraday demand persistence
+and possible late-session directional pressure.
+&
+D.\par
+Signed log return.\par
+Satisfies F04 = F01 + F05
+under consistent price adjustment.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F06
+% ---------------------------------------------------
+\textbf{F06}\par
+20-day price efficiency ratio
+&
+$\displaystyle
+\frac{
+|P_{i,t}-P_{i,t-20}|
+}{
+\sum_{j=0}^{19}
+|P_{i,t-j}-P_{i,t-j-1}|
+}
+$
+&
+Measures net directional displacement relative
+to total absolute price movement.
+High values indicate smooth directional trends;
+low values indicate choppy or oscillatory paths.
+Trend continuation and exhaustion are competing hypotheses.
+&
+D, R.\par
+Dimensionless; $[0,1]$.\par
+Requires 21 adjusted closes.
+Set missing if denominator is zero.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F07
+% ---------------------------------------------------
+\textbf{F07}\par
+Close location value
+&
+$\displaystyle
+\frac{
+2C_{i,t}-H_{i,t}-L_{i,t}
+}{
+H_{i,t}-L_{i,t}
+}
+$
+&
+Measures the closing position within the daily
+high--low range.
+Values near $+1$ suggest a close near the high;
+values near $-1$ suggest a close near the low.
+May capture late-session buying or selling pressure.
+&
+D.\par
+Dimensionless; $[-1,1]$.\par
+Set missing when $H=L$.
+Interpret cautiously near price limits.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F08
+% ---------------------------------------------------
+\textbf{F08}\par
+5-day momentum
+&
+$\displaystyle
+\operatorname{Mom}_5(i,t)
+=
+\log\frac{P_{i,t}}{P_{i,t-5}}
+$
+&
+Short-horizon trend indicator.
+May reflect information diffusion,
+temporary price pressure,
+or short-term reversal.
+&
+D, R.\par
+Signed log return.\par
+Requires 6 adjusted closes.
+Correlated with adjacent momentum windows.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F09
+% ---------------------------------------------------
+\textbf{F09}\par
+20-day momentum
+&
+$\displaystyle
+\operatorname{Mom}_{20}(i,t)
+=
+\log\frac{P_{i,t}}{P_{i,t-20}}
+$
+&
+Intermediate-horizon trend.
+Potentially captures underreaction to information,
+persistent institutional flows,
+and gradual price adjustment.
+&
+D, R.\par
+Signed log return.\par
+Requires 21 adjusted closes.
+Overlaps with F08 and F10.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F10
+% ---------------------------------------------------
+\textbf{F10}\par
+60-day momentum
+&
+$\displaystyle
+\operatorname{Mom}_{60}(i,t)
+=
+\log\frac{P_{i,t}}{P_{i,t-60}}
+$
+&
+Multi-month trend reflecting slower
+information diffusion and persistent
+cross-sectional return patterns.
+May also capture overextended trends.
+&
+D, R.\par
+Signed log return.\par
+Requires 61 adjusted closes.
+Consider potential trend reversal.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F11
+% ---------------------------------------------------
+\textbf{F11}\par
+Moving-average deviation
+&
+$\displaystyle
+\log\frac{
+P_{i,t}
+}{
+\operatorname{MA}_{20}(P)_{i,t}
+}
+$
+&
+Measures the current closing price relative
+to its recent trend baseline.
+Positive deviations may signal momentum
+or overextension; negative deviations may
+indicate weakness or mean-reversion opportunities.
+&
+D, R.\par
+Dimensionless log ratio.\par
+Requires 20 adjusted closes.
+Correlated with momentum features.
+\\
+\midrule
+
+% ---------------------------------------------------
+% F12
+% ---------------------------------------------------
+\textbf{F12}\par
+Close versus daily VWAP
+&
+$\displaystyle
+\log\frac{C_{i,t}}{\mathrm{VWAP}_{i,t}}
+$
+\par\medskip
+$\displaystyle
+\mathrm{VWAP}_{i,t}
+=
+\frac{A_{i,t}}{V_{i,t}}
+$
+&
+Measures the closing price relative to
+the volume-weighted transaction price.
+A close above VWAP may indicate
+persistent buying pressure or
+late-session upward repricing.
+&
+D, Q.\par
+Dimensionless log ratio.\par
+Requires validated traded notional
+and traded volume.
+Use consistent price and volume units.
+\\
+
+\end{longtable}
+\endgroup
+
+
+\subsection{Volatility and statistical characteristics}
+
+
+For a rolling sequence $z_{i,t}$, define its sample standard deviation as
+\begin{equation}
+\operatorname{SD}_n(z)_{i,t}
+=\sqrt{\frac{1}{n-1}\sum_{j=0}^{n-1}
+\bigl(z_{i,t-j}-\overline z_{i,t}^{(n)}\bigr)^2},
+\qquad
+\overline z_{i,t}^{(n)}=\frac1n\sum_{j=0}^{n-1}z_{i,t-j}.
+\end{equation}
+Intraday quotes are sampled on a regular five-minute grid within
+continuous-trading sessions. Let $m_{i,t,k}$ denote the valid
+best-quote midpoint at grid point $k$ and let $\mathcal J_{i,t}$
+contain pairs of consecutive, valid grid observations \emph{within}
+the same trading session. The corresponding intraday log return is
+\begin{equation}
+u_{i,t,k}=\log\frac{m_{i,t,k}}{m_{i,t,k-1}},
+\qquad k\in\mathcal J_{i,t}.
+\end{equation}
+Do not link the morning and afternoon sessions or use stale quotes
+across the lunch break. All intraday sums below use only valid intervals.
+The additional label \textbf{L} denotes
+Level-2 quote snapshots and their derived book-state statistics.
+
+\begingroup
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{longtable}{@{}p{25mm}p{43mm}p{48mm}p{39mm}@{}}
+\caption{Stock-level volatility and statistical features (F13--F22).}
+\label{tab:stock_volatility_features}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endfirsthead
+\multicolumn{4}{l}{\small\itshape Table \thetable\ continued from previous page}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\textbf{F13}\par Daily log range
+&
+$\displaystyle \log\frac{H_{i,t}}{L_{i,t}}$
+&
+Daily price dispersion and the extent of intraday disagreement. High values may indicate uncertainty or an unusually strong directional move.
+&
+D.\par Nonnegative log ratio.\par Requires positive high and low. Mechanically linked to F02 and F03.
+\\
+\midrule
+\textbf{F14}\par 5-day return volatility
+&
+$\displaystyle \operatorname{SD}_5(r)_{i,t}$
+&
+Captures the most recent daily risk regime. Volatility clustering may carry information about future uncertainty and required risk compensation.
+&
+D, R.\par Nonnegative daily log-return SD.\par Requires 5 returns; noisy with a short estimation window.
+\\
+\midrule
+\textbf{F15}\par 20-day return volatility
+&
+$\displaystyle \operatorname{SD}_{20}(r)_{i,t}$
+&
+A more stable measure of recent return variability; may proxy for risk, distress, or the persistence of volatility regimes.
+&
+D, R.\par Nonnegative daily log-return SD.\par Requires 20 returns; sensitive to jumps and price-limit events.
+\\
+\midrule
+\textbf{F16}\par Intraday realized volatility
+&
+$\displaystyle \sqrt{\sum_{k\in\mathcal J_{i,t}}u_{i,t,k}^{2}}$
+&
+Square root of sampled intraday realized variance. Measures intraday quadratic variation and short-lived information uncertainty.
+&
+L.\par Nonnegative log-return scale.\par Use regular five-minute midquotes; do not bridge sessions. Sensitive to data gaps.
+\\
+\midrule
+\textbf{F17}\par Intraday downside variation
+&
+$\displaystyle \sqrt{\sum_{k\in\mathcal J_{i,t}}u_{i,t,k}^{2}\ind\{u_{i,t,k}<0\}}$
+&
+Measures the magnitude of negative intraday return variation. May help identify asymmetric downside pressure or unfavorable risk states.
+&
+L.\par Nonnegative log-return scale.\par Uses the F16 sampling grid; one-sided measure, not a return-direction forecast.
+\\
+\midrule
+\textbf{F18}\par 20-day overnight-gap volatility
+&
+$\displaystyle \operatorname{SD}_{20}(g)_{i,t}, g_{i,t}=\log\frac{O_{i,t}^{\mathrm{adj}}}{C_{i,t-1}^{\mathrm{adj}}}$
+&
+Volatility of open-to-previous-close repricing. May capture sensitivity to overnight news or non-trading-period risks.
+&
+D, R.\par Nonnegative daily log-return SD.\par Requires 20 valid gaps and consistent corporate-action adjustments.
+\\
+\midrule
+\textbf{F19}\par Intraday downside share
+&
+$\displaystyle \frac{\sum_{k\in\mathcal J_{i,t}}u_{i,t,k}^{2}\ind\{u_{i,t,k}<0\}}{\sum_{k\in\mathcal J_{i,t}}u_{i,t,k}^{2}}$
+&
+Fraction of total realized variation associated with negative five-minute returns. Differentiates asymmetric from balanced volatility.
+&
+L.\par Dimensionless; $[0,1]$.\par Set missing if realized variance is zero.
+\\
+\midrule
+\textbf{F20}\par 60-day return skewness
+&
+$\displaystyle \frac{\frac1{60}\sum_{j=0}^{59}(r_{i,t-j}-\bar r)^3}{\left[\frac1{60}\sum_{j=0}^{59}(r_{i,t-j}-\bar r)^2\right]^{3/2}}$
+&
+Asymmetry of the recent return distribution. Negative values may indicate left-tail events; positive values can characterize lottery-like returns.
+&
+D, R.\par Dimensionless; unbounded.\par $\bar r=\operatorname{MA}_{60}(r)_{i,t}$. Noisy; robust clipping or shrinkage.
+\\
+\midrule
+\textbf{F21}\par 20-day maximum drawdown
+&
+$\displaystyle \min_{\substack{t-19\le s\le u\le t}}\log\frac{P_{i,u}}{P_{i,s}}$
+&
+Largest peak-to-subsequent-trough loss within the 20-day window. May reflect recent distress, trend breakdown, or recovery potential.
+&
+D, R.\par Nonpositive log ratio.\par Requires 20 adjusted closes and correct temporal ordering $s\le u$.
+\\
+\midrule
+\textbf{F22}\par 20-day return autocorrelation
+&
+$\displaystyle \operatorname{Corr}\bigl((r_{i,s})_{s=t-19}^{t-1},(r_{i,s})_{s=t-18}^{t}\bigr)$
+&
+Lag-one dependence between consecutive daily returns. Positive values suggest continuation; negative values suggest reversal.
+&
+D, R.\par Dimensionless; $[-1,1]$.\par Uses 19 lagged pairs. Set missing for zero variance or insufficient data.
+\\
+\end{longtable}
+\endgroup
+
+\subsection{Volume, trading activity and capitalization}
+
+Let $V_{i,t}$ be daily traded shares and $A_{i,t}$ the total
+traded notional in CNY, both obtained from validated daily values.
+Let $N_{i,t}^{\mathrm{float}}$ denote point-in-time free-float shares,
+and define free-float capitalization using the \emph{unadjusted}
+market close:
+\begin{equation}
+M_{i,t}^{\mathrm{float}}
+=C_{i,t}\,N_{i,t}^{\mathrm{float}}.
+\end{equation}
+Write $\Delta A_{i,t,k}$ for the traded notional in valid
+five-minute interval $k$. Let $A_{i,t}^{\mathrm{close30}}$ denote
+traded notional in the final 30 minutes of the regular market session,
+with a fixed convention for including the closing auction.
+\textbf{F} below identifies supplemental point-in-time float-share data.
+The notation $\operatorname{MA}_{20}(V)_{i,t}$ includes day $t$;
+only explicitly lagged moving averages exclude the current day.
+
+\begingroup
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.5}
+\begin{longtable}{@{}p{25mm}p{43mm}p{48mm}p{39mm}@{}}
+\caption{Stock-level volume, activity and capitalization features (F23--F30).}
+\label{tab:stock_activity_features}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endfirsthead
+\multicolumn{4}{l}{\small\itshape Table \thetable\ continued from previous page}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\textbf{F23}\par Log daily share volume
+&
+$\displaystyle \log(1+V_{i,t})$
+&
+Absolute share turnover and market participation. High activity can accompany information arrival or shifts in liquidity.
+&
+D.\par Log shares (shares as unit).\par Apply robust scaling; not directly comparable across firm sizes.
+\\
+\midrule
+\textbf{F24}\par Log daily traded notional
+&
+$\displaystyle \log(1+A_{i,t})$
+&
+Capital traded during the day. Captures monetary liquidity and the capacity available to investors.
+&
+D.\par Log CNY (CNY as unit).\par Verify amount scale; correlated with share volume and price.
+\\
+\midrule
+\textbf{F25}\par Free-float turnover ratio
+&
+$\displaystyle \frac{V_{i,t}}{N_{i,t}^{\mathrm{float}}}$
+&
+Proportion of publicly tradable shares exchanging hands. May reflect changes in investor attention or ownership turnover.
+&
+D, F.\par Dimensionless; nonnegative.\par Point-in-time denominator essential; handle invalid float shares.
+\\
+\midrule
+\textbf{F26}\par Relative share volume
+&
+$\displaystyle \frac{V_{i,t}}{\operatorname{MA}_{20}(V)_{i,t}}$
+&
+Surprise in participation relative to the stock's recent baseline. Elevated activity can coincide with new information or rebalancing.
+&
+D, R.\par Nonnegative ratio.\par Current day is in denominator; log-transform or cap extremes.
+\\
+\midrule
+\textbf{F27}\par Relative traded notional
+&
+$\displaystyle \frac{A_{i,t}}{\operatorname{MA}_{20}(A)_{i,t}}$
+&
+Capital-flow intensity relative to its recent history. Complements share-volume intensity when trading prices vary.
+&
+D, R.\par Nonnegative ratio.\par Highly related to F26; require positive rolling mean.
+\\
+\midrule
+\textbf{F28}\par Late-session activity share
+&
+$\displaystyle \frac{A_{i,t}^{\mathrm{close30}}}{A_{i,t}}$
+&
+Share of daily trading concentrated near the close. May signal institutional rebalancing and late information arrival.
+&
+D, Q.\par Dimensionless; $[0,1]$.\par Validate incremental notional; fix treatment of closing auction.
+\\
+\midrule
+\textbf{F29}\par Intraday volume-direction pressure
+&
+$\displaystyle \frac{\sum_{k\in\mathcal J_{i,t}}\Delta A_{i,t,k}\,\operatorname{sgn}(u_{i,t,k})}{\sum_{k\in\mathcal J_{i,t}}\Delta A_{i,t,k}}$
+&
+Notional weighted by the sign of contemporaneous five-minute price changes. Exploratory proxy for directional participation.
+&
+L, Q.\par Dimensionless; $[-1,1]$.\par Not trade-sign-based order flow; missing if denominator is zero.
+\\
+\midrule
+\textbf{F30}\par Log free-float capitalization
+&
+$\displaystyle \log M_{i,t}^{\mathrm{float}}$
+&
+Market capitalization of tradable shares. Controls for firm size, typical liquidity and exposure to systematic size effects.
+&
+D, F.\par Log CNY.\par Use unadjusted close and point-in-time float; standardize across stocks.
+\\
+\end{longtable}
+\endgroup
+
+\subsection{Liquidity and transaction-cost proxies}
+
+At valid snapshot $k$, let $b_{\ell,i,t,k}$ and
+$a_{\ell,i,t,k}$ be bid and ask prices at level $\ell$;
+let $B_{\ell,i,t,k}$ and $A_{\ell,i,t,k}$ be their displayed
+share quantities. For compact notation, stock and date subscripts
+are suppressed in snapshot-level expressions. Define
+\begin{align}
+m_k&=\frac{a_{1,k}+b_{1,k}}{2},
+& q_k&=\frac{a_{1,k}-b_{1,k}}{m_k},\\
+D_k^{(5)}&=\sum_{\ell=1}^{5}
+\bigl(b_{\ell,k}B_{\ell,k}+a_{\ell,k}A_{\ell,k}\bigr).
+\end{align}
+Thus $q_k$ is the relative quoted spread and $D_k^{(5)}$ is
+visible five-level \emph{notional} depth in CNY. For snapshot
+quantity $z_k$, define a valid-time-weighted daily mean and SD:
+\begin{align}
+\langle z\rangle_t
+&=\frac{\sum_k \Delta\tau_kz_k}{\sum_k\Delta\tau_k},\\
+\operatorname{SD}_{\tau,t}(z)
+&=\sqrt{\frac{\sum_k\Delta\tau_k(z_k-\langle z\rangle_t)^2}
+{\sum_k\Delta\tau_k}}.
+\end{align}
+Here $\Delta\tau_k$ is the capped, valid duration represented by
+snapshot $k$. Never carry stale quotes across a session boundary.
+Let $Q_{0.90,t}^{\tau}(q)$ denote the duration-weighted 90th percentile.
+The daily simple return is $R_{i,t}=\exp(r_{i,t})-1$.
+
+\begingroup
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{longtable}{@{}p{25mm}p{43mm}p{48mm}p{39mm}@{}}
+\caption{Stock-level liquidity and transaction-cost features (F31--F37).}
+\label{tab:stock_liquidity_features}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endfirsthead
+\multicolumn{4}{l}{\small\itshape Table \thetable\ continued from previous page}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\textbf{F31}\par Mean relative quoted spread
+&
+$\displaystyle \langle q_k\rangle_{i,t}$
+&
+Daily quoted cost of immediate execution. Wide spreads can reflect adverse selection, inventory risk, or thin trading.
+&
+L.\par Nonnegative price ratio; often bps.\par Remove locked, crossed and invalid quotes.
+\\
+\midrule
+\textbf{F32}\par 90th-percentile relative spread
+&
+$\displaystyle Q_{0.90,i,t}^{\tau}(q)$
+&
+Upper-tail transaction-cost conditions. Captures brief but potentially material periods of poor liquidity.
+&
+L.\par Nonnegative price ratio.\par Duration-weighted percentile; sensitive to sparse quote coverage.
+\\
+\midrule
+\textbf{F33}\par Normalized five-level depth
+&
+$\displaystyle \left\langle\frac{D_k^{(5)}}{\operatorname{MA}_{20}(A)_{i,t-1}}\right\rangle_{i,t}$
+&
+Visible order-book liquidity relative to typical trading activity. Distinguishes large books from genuine depth relative to turnover.
+&
+L, D, R.\par Dimensionless.\par Denominator is preceding 20-day average notional; missing if zero.
+\\
+\midrule
+\textbf{F34}\par Depth coefficient of variation
+&
+$\displaystyle \frac{\operatorname{SD}_{\tau,t}(D^{(5)})}{\langle D^{(5)}\rangle_{i,t}}$
+&
+Stability of displayed liquidity during a day. High values may indicate fragile or intermittently supplied depth.
+&
+L.\par Nonnegative ratio.\par Duration-weighted SD; missing if mean depth is zero.
+\\
+\midrule
+\textbf{F35}\par 20-day Amihud illiquidity
+&
+$\displaystyle \frac1{20}\sum_{j=0}^{19}\frac{|R_{i,t-j}|}{A_{i,t-j}/10^6}$
+&
+Average absolute simple return per million CNY traded. A reduced-form proxy for illiquidity, not causal price impact.
+&
+D, R.\par Inverse million CNY.\par Requires positive amount on valid days; log-scale long upper tail.
+\\
+\midrule
+\textbf{F36}\par Depth replenishment proxy
+&
+$\displaystyle \frac1{|\mathcal E_t|}\sum_{k\in\mathcal E_t}\frac{(D_{k+1}^{(5)}-D_k^{(5)})_+}{D_k^{(5)}}$
+&
+Average displayed-depth recovery after substantial observed book contractions. Tests whether liquidity returns quickly.
+&
+L.\par Nonnegative ratio.\par Five-minute, nonoverlapping events; not true cancellation/trade attribution.
+\\
+\midrule
+\textbf{F37}\par High-spread time fraction
+&
+$\displaystyle \left\langle\ind\{q_k>q^{\mathrm{hist}}_{0.75,i,t-1}\}\right\rangle_{i,t}$
+&
+Fraction of valid trading time spent above the stock's own historical upper-quartile spread.
+&
+L, R.\par $[0,1]$.\par Quartile uses prior 20 trading days only; require adequate history.
+\\
+\end{longtable}
+\endgroup
+
+For F36, $x_+=\max(x,0)$, and $\mathcal E_t$ is the set of
+nonoverlapping, valid five-minute observations satisfying
+\begin{equation}
+\frac{D_{k-1}^{(5)}-D_k^{(5)}}{D_{k-1}^{(5)}}>\theta,
+\qquad \theta=0.25,
+\end{equation}
+with valid $D_{k-1}^{(5)}>0$, $D_k^{(5)}>0$ and a subsequent
+snapshot $D_{k+1}^{(5)}$ from the \emph{same} trading session.
+Set F36 missing if $\mathcal E_t$ is empty. The threshold and
+recovery interval are testable engineering conventions, not
+established alpha parameters.
+In F37, $q^{\mathrm{hist}}_{0.75,i,t-1}$ is the pooled
+valid-time-weighted 75th percentile of spread snapshots over the
+preceding 20 trading sessions. F35 excludes zero-notional dates
+rather than silently replacing a zero denominator.
+
+\subsection{Order-book microstructure}
+
+Define the best-level and five-level displayed quantity imbalances:
+\begin{align}
+I_k^{(1)}&=\frac{B_{1,k}-A_{1,k}}{B_{1,k}+A_{1,k}},\\
+I_k^{(5)}&=
+\frac{\sum_{\ell=1}^{5}B_{\ell,k}-\sum_{\ell=1}^{5}A_{\ell,k}}
+{\sum_{\ell=1}^{5}B_{\ell,k}+\sum_{\ell=1}^{5}A_{\ell,k}}.
+\end{align}
+Positive imbalance indicates more displayed bid-side than
+ask-side quantity. Zero-depth denominators make the corresponding
+observation invalid. For F40, sample $I^{(5)}$ on the five-minute
+grid and form lagged pairs only inside continuous-trading sessions.
+Let $\mathcal K_{i,t}^{\mathrm{close30}}$ denote valid quote snapshots
+from the final 30 minutes of regular trading, under the fixed
+closing-auction convention defined above.
+
+\begingroup
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{longtable}{@{}p{25mm}p{43mm}p{48mm}p{39mm}@{}}
+\caption{Stock-level order-book microstructure features (F38--F44).}
+\label{tab:stock_orderbook_features}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endfirsthead
+\multicolumn{4}{l}{\small\itshape Table \thetable\ continued from previous page}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\textbf{F38}\par Mean top-level imbalance
+&
+$\displaystyle \langle I_k^{(1)}\rangle_{i,t}$
+&
+Average visible bid versus ask pressure at the best quotes. May encode persistent one-sided demand, but can decay rapidly.
+&
+L.\par Dimensionless; $[-1,1]$.\par Time-weight valid best quotes; not actual signed order flow.
+\\
+\midrule
+\textbf{F39}\par Mean five-level imbalance
+&
+$\displaystyle \langle I_k^{(5)}\rangle_{i,t}$
+&
+Broadens the imbalance measure to deeper visible liquidity; tests whether book-side asymmetry survives aggregation.
+&
+L.\par Dimensionless; $[-1,1]$.\par Requires complete valid levels 1--5 or a documented masking rule.
+\\
+\midrule
+\textbf{F40}\par Five-level imbalance persistence
+&
+$\displaystyle \operatorname{Corr}_{\,k\in\mathcal J_{i,t}}\bigl(I_k^{(5)},I_{k-1}^{(5)}\bigr)$
+&
+Lag-one persistence of five-minute book imbalance. Distinguishes a stable book-side condition from fleeting quote pressure.
+&
+L.\par $[-1,1]$.\par Do not bridge lunch; missing if variance zero or too few pairs.
+\\
+\midrule
+\textbf{F41}\par Late-session positive imbalance share
+&
+$\displaystyle \bigl\langle\ind\{I_k^{(5)}>0\}\bigr\rangle_{\mathrm{close30}}$
+&
+Fraction of closing-period valid time with more displayed bid than ask quantity. A possible closing-demand indicator.
+&
+L.\par $[0,1]$.\par Consistent session definition; excludes invalid book states.
+\\
+\midrule
+\textbf{F42}\par Top-level depth concentration
+&
+$\displaystyle \left\langle\frac{B_{1,k}+A_{1,k}}{\sum_{\ell=1}^{5}(B_{\ell,k}+A_{\ell,k})}\right\rangle_{i,t}$
+&
+Concentration of visible liquidity at the best prices rather than deeper levels. May indicate shallow book support.
+&
+L.\par $[0,1]$.\par Depends on price-level spacing and the presence of valid quotes.
+\\
+\midrule
+\textbf{F43}\par Bid--ask book slope asymmetry
+&
+$\displaystyle \left\langle\frac{S_k^B-S_k^A}{S_k^B+S_k^A}\right\rangle_{i,t}$
+&
+Compares how close displayed bid and ask depth lies to the midpoint. May indicate asymmetry in liquidity supply.
+&
+L.\par $[-1,1]$.\par Uses the inverse-distance slopes defined below; model-definition sensitive.
+\\
+\midrule
+\textbf{F44}\par Spread-weighted microprice deviation
+&
+$\displaystyle \left\langle\frac{P_k^{\mu}-m_k}{m_k}\right\rangle_{i,t}$
+&
+Combines top-level imbalance with the spread into a relative microprice displacement. Tests a nonlinear liquidity-pressure interaction.
+&
+L.\par Signed relative-price ratio.\par Determined snapshot-by-snapshot by imbalance and spread; ablate carefully.
+\\
+\end{longtable}
+\endgroup
+
+The inverse-distance book slopes in F43 are explicitly defined by
+\begin{align}
+S_k^B&=\frac{\sum_{\ell=1}^{5}B_{\ell,k}}
+{\sum_{\ell=1}^{5}B_{\ell,k}(m_k-b_{\ell,k})/m_k},\\
+S_k^A&=\frac{\sum_{\ell=1}^{5}A_{\ell,k}}
+{\sum_{\ell=1}^{5}A_{\ell,k}(a_{\ell,k}-m_k)/m_k}.
+\end{align}
+These are one \emph{operational definition} of book slope, not a
+unique market-standard estimator. For F44, the opposite-side-
+quantity-weighted microprice is
+\begin{equation}
+P_k^{\mu}=\frac{a_{1,k}B_{1,k}+b_{1,k}A_{1,k}}{B_{1,k}+A_{1,k}},
+\qquad
+\frac{P_k^{\mu}-m_k}{m_k}=\frac{q_k}{2}I_k^{(1)}.
+\end{equation}
+The second identity shows that F44 contains an interaction already
+implicit in spread and top-level imbalance; it is not an
+independent observation. None of F38--F44 should be described as
+trade-signed order-flow imbalance.
+
+% ==========================================================
+% MARKET AND CROSS-SECTIONAL FEATURES: F45--F64
+% ==========================================================
+\section{Market and cross-sectional features}
+
+The context block is
+\begin{equation}
+\bm{x}_{i,t}^{\mathrm{market}}\in\mathbb R^{20}.
+\end{equation}
+Some components are common to every stock on date $t$; others are
+stock-relative measurements constructed from that date's eligible
+historical universe. The use of \emph{point-in-time} information is
+essential: no feature may use subsequent index revisions, industry
+classifications, constituent membership, or future trading data.
+The additional source labels are:
+\begin{itemize}
+  \item \textbf{B}: Historical CSI~300 benchmark daily index data.
+  \item \textbf{U}: Point-in-time market-wide eligible security universe
+        and cross-sectional observations.
+  \item \textbf{I}: Point-in-time industry classifications and
+        industry-return series.
+  \item \textbf{F}: Supplemental point-in-time free-float shares.
+\end{itemize}
+Let $P_{M,t}$ be the consistently constructed benchmark index
+level, ideally total-return adjusted, with
+\begin{equation}
+r_{M,t}=\log\frac{P_{M,t}}{P_{M,t-1}}.
+\end{equation}
+For any cross-sectional feature $f$, let $\mathcal U_t^{(f)}$
+denote its historically eligible stocks with all valid measurements
+required for $f$, and put $N_t^{(f)}=|\mathcal U_t^{(f)}|$.
+This avoids treating suspended or missing securities as zeros.
+
+\subsection{CSI 300 benchmark conditions}
+
+These four signals describe the market environment shared by
+all eligible stocks on a given date. They are deliberately
+common features, not stock-specific return predictors by themselves.
+
+\begingroup
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{longtable}{@{}p{25mm}p{43mm}p{48mm}p{39mm}@{}}
+\caption{Benchmark and market-regime features (F45--F48).}
+\label{tab:market_benchmark_features}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endfirsthead
+\multicolumn{4}{l}{\small\itshape Table \thetable\ continued from previous page}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\textbf{F45}\par CSI 300 daily return
+&
+$\displaystyle r_{M,t}=\log\frac{P_{M,t}}{P_{M,t-1}}$
+&
+One-day broad-market direction and repricing. May capture the systematic shock or market state accompanying a stock signal.
+&
+B.\par Signed log return.\par Specify price-index versus total-return convention consistently.
+\\
+\midrule
+\textbf{F46}\par CSI 300 5-day return
+&
+$\displaystyle \sum_{j=0}^{4}r_{M,t-j}$
+&
+Short-horizon benchmark momentum. May differentiate a temporary market rebound from a continuing trend.
+&
+B, R.\par Signed log return.\par Overlaps mechanically with F45 and F47.
+\\
+\midrule
+\textbf{F47}\par CSI 300 20-day return
+&
+$\displaystyle \sum_{j=0}^{19}r_{M,t-j}$
+&
+Medium-term market trend and regime. Provides context for interpreting a stock's own 20-day return.
+&
+B, R.\par Signed log return.\par Requires 20 valid benchmark returns.
+\\
+\midrule
+\textbf{F48}\par CSI 300 20-day volatility
+&
+$\displaystyle \operatorname{SD}_{20}(r_M)_t$
+&
+Systematic uncertainty and risk regime. High market risk may alter the stability of cross-sectional signals.
+&
+B, R.\par Nonnegative daily log-return SD.\par Requires a consistent benchmark history.
+\\
+\end{longtable}
+\endgroup
+
+\subsection{Market breadth and participation}
+
+Define $\mathcal U_t^{\mathrm M}$ as the point-in-time eligible
+A-share market universe used for breadth research. For each
+indicator, its denominator is the number of members with the
+required valid history, denoted by $N_t^{(f)}$. In the equations
+below, $\mathcal U_t^{(f)}$ abbreviates that valid subset.
+For F52 define the aggregate market turnover ratio
+\begin{equation}
+T_t^{\mathrm M}
+=\frac{\sum_{i\in\mathcal U_t^{(52)}}V_{i,t}}
+{\sum_{i\in\mathcal U_t^{(52)}}N_{i,t}^{\mathrm{float}}}.
+\end{equation}
+For F50 and F51, define the two individual-stock indicators
+\begin{align}
+h_{i,t}^{(20)}
+&=\ind\!\left\{P_{i,t}=\max_{0\le j<20}P_{i,t-j}\right\},\\
+a_{i,t}^{(20)}
+&=\ind\!\left\{P_{i,t}>\operatorname{MA}_{20}(P)_{i,t}\right\}.
+\end{align}
+Keep the eligible population as consistent as possible across
+dates; otherwise changes in breadth or turnover may merely
+reflect changing data coverage.
+
+\begingroup
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{longtable}{@{}p{25mm}p{43mm}p{48mm}p{39mm}@{}}
+\caption{Market breadth and aggregate participation features (F49--F52).}
+\label{tab:market_breadth_features}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endfirsthead
+\multicolumn{4}{l}{\small\itshape Table \thetable\ continued from previous page}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\textbf{F49}\par Advancing-stock fraction
+&
+$\displaystyle \frac{\sum_{i\in\mathcal U_t^{(49)}}\ind\{r_{i,t}>0\}}{N_t^{(49)}}$
+&
+Fraction of eligible stocks rising today. Distinguishes broad participation from gains in a few heavyweight names.
+&
+U, D.\par $[0,1]$.\par Exclude invalid, suspended or unavailable returns from denominator.
+\\
+\midrule
+\textbf{F50}\par Fraction at 20-day highs
+&
+$\displaystyle \frac{1}{N_t^{(50)}}\sum_{i\in\mathcal U_t^{(50)}}h_{i,t}^{(20)}$
+&
+Share of stocks reaching their own 20-day closing highs. Proxies for the breadth of positive medium-horizon trends.
+&
+U, D, R.\par $[0,1]$.\par Include today in the lookback; require complete adjusted histories.
+\\
+\midrule
+\textbf{F51}\par Fraction above 20-day average
+&
+$\displaystyle \frac{1}{N_t^{(51)}}\sum_{i\in\mathcal U_t^{(51)}}a_{i,t}^{(20)}$
+&
+Market-wide proportion of stocks trading above recent trend baselines. May reflect the breadth and maturity of an advance.
+&
+U, D, R.\par $[0,1]$.\par Sensitive to breadth-universe changes and overlapping momentum.
+\\
+\midrule
+\textbf{F52}\par Market turnover activity surprise
+&
+$\displaystyle \frac{T_t^{\mathrm M}}{\operatorname{MA}_{20}(T^{\mathrm M})_{t-1}}$
+&
+Aggregate share turnover relative to the preceding 20 trading days. Unusual market participation may signal regime change.
+&
+U, D, F, R.\par Nonnegative ratio.\par Lagged historical baseline; consistent point-in-time population required.
+\\
+\end{longtable}
+\endgroup
+
+\subsection{Cross-sectional market state and liquidity}
+
+For cross-sectional returns, set
+$\bar r_t^{\mathrm M}
+=(N_t^{(53)})^{-1}\sum_{i\in\mathcal U_t^{(53)}}r_{i,t}$.
+A common market-wide return or liquidity value is repeated in
+each stock's context vector for the same date. Cross-sectional
+statistics can identify regimes that a capitalization-weighted
+index return alone cannot distinguish.
+
+\begingroup
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{longtable}{@{}p{25mm}p{43mm}p{48mm}p{39mm}@{}}
+\caption{Cross-sectional market return and liquidity features (F53--F56).}
+\label{tab:market_cross_section_features}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endfirsthead
+\multicolumn{4}{l}{\small\itshape Table \thetable\ continued from previous page}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\textbf{F53}\par Equal-weight market return
+&
+$\displaystyle \bar r_t^{\mathrm M}=\frac1{N_t^{(53)}}\sum_{i\in\mathcal U_t^{(53)}}r_{i,t}$
+&
+Performance of the typical eligible stock. Compares with capitalization-weighted CSI 300 movement to reveal market concentration.
+&
+U, D.\par Signed log-return mean.\par Historical universe coverage and stock eligibility matter.
+\\
+\midrule
+\textbf{F54}\par Cross-sectional return dispersion
+&
+$\displaystyle \sqrt{\frac{\sum_{i\in\mathcal U_t^{(54)}}(r_{i,t}-\bar r_t^{(54)})^2}{N_t^{(54)}-1}}$
+&
+Dispersion of individual stock returns. High dispersion may indicate heterogeneous fundamentals or greater selection opportunity.
+&
+U, D.\par Nonnegative daily log-return SD.\par $\bar r_t^{(54)}$ is mean over its own valid universe.
+\\
+\midrule
+\textbf{F55}\par Market median relative spread
+&
+$\displaystyle \operatorname{Median}_{i\in\mathcal U_t^{(55)}}\bigl(F31_{i,t}\bigr)$
+&
+Market-wide quoted-cost regime. An increase may indicate reduced broad liquidity or more adverse-selection risk.
+&
+U, L.\par Nonnegative price ratio.\par Restrict to stocks with valid intraday spread coverage.
+\\
+\midrule
+\textbf{F56}\par Market median Amihud illiquidity
+&
+$\displaystyle \operatorname{Median}_{i\in\mathcal U_t^{(56)}}\bigl(F35_{i,t}\bigr)$
+&
+Typical stock illiquidity over the eligible market. Complements F55 by incorporating historical return movement versus trading value.
+&
+U, D, R.\par Inverse million CNY.\par Heavy-tailed constituent values; use robust scaling.
+\\
+\end{longtable}
+\endgroup
+
+\subsection{Stock-relative performance and systematic risk}
+
+Relative-return features compare stock returns with the benchmark.
+For beta estimation define the paired 60-day means
+$\bar r_i^{(60)}$ and $\bar r_M^{(60)}$, and estimate
+\begin{align}
+\widehat\beta_{i,t}^{(60)}
+&=\frac{\sum_{j=0}^{59}
+(r_{i,t-j}-\bar r_i^{(60)})(r_{M,t-j}-\bar r_M^{(60)})}
+{\sum_{j=0}^{59}(r_{M,t-j}-\bar r_M^{(60)})^2},\\
+\widehat\alpha_{i,t}^{(60)}
+&=\bar r_i^{(60)}-\widehat\beta_{i,t}^{(60)}\bar r_M^{(60)},\\
+\widehat\varepsilon_{i,s}
+&=r_{i,s}-\widehat\alpha_{i,t}^{(60)}
+-\widehat\beta_{i,t}^{(60)}r_{M,s},
+\quad s=t-59,\ldots,t.
+\end{align}
+All estimates use the historical window ending at $t$.
+Stocks with too few valid paired returns or negligible market
+variance must be marked missing rather than assigned zero beta.
+
+\begingroup
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{longtable}{@{}p{25mm}p{43mm}p{48mm}p{39mm}@{}}
+\caption{Stock-relative return and systematic risk features (F57--F60).}
+\label{tab:market_relative_risk_features}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endfirsthead
+\multicolumn{4}{l}{\small\itshape Table \thetable\ continued from previous page}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\textbf{F57}\par Daily benchmark-relative return
+&
+$\displaystyle r_{i,t}-r_{M,t}$
+&
+One-day excess log return against the benchmark. Helps separate stock-specific moves from broad market shocks.
+&
+D, B.\par Signed log-return difference.\par Exactly determined by F04 and F45; retained as a useful interaction.
+\\
+\midrule
+\textbf{F58}\par 20-day benchmark-relative momentum
+&
+$\displaystyle \operatorname{Mom}_{20}(i,t)-\sum_{j=0}^{19}r_{M,t-j}$
+&
+Intermediate stock performance relative to the CSI 300. May capture persistent idiosyncratic strength or weakness.
+&
+D, R, B.\par Signed log-return difference.\par Algebraically related to F09 and F47.
+\\
+\midrule
+\textbf{F59}\par 60-day market beta
+&
+$\displaystyle \widehat\beta_{i,t}^{(60)}=\frac{\operatorname{Cov}_{60}(r_i,r_M)}{\operatorname{Var}_{60}(r_M)}$
+&
+Estimated systematic exposure to benchmark returns. May explain stock behavior in strong up- or down-market regimes.
+&
+D, R, B.\par Dimensionless; signed.\par Use synchronized 60-day returns; unstable for sparse histories.
+\\
+\midrule
+\textbf{F60}\par 60-day residual volatility
+&
+$\displaystyle \operatorname{SD}_{60}(\widehat\varepsilon_i)_{t}$
+&
+Recent volatility unexplained by the single-benchmark factor model. Approximates stock-specific return uncertainty.
+&
+D, R, B.\par Nonnegative daily log-return SD.\par Depends on contemporaneous 60-day regression fit; not ex-ante forecast risk.
+\\
+\end{longtable}
+\endgroup
+
+\subsection{Industry conditions and relative momentum rankings}
+
+Let $G(i,t)$ be the industry assigned to stock $i$ using
+classification information available by day $t$. Let
+$\mathcal G_{i,t}$ be the eligible peers sharing that industry
+classification at $t$. For an industry label $g$, define
+$\mathcal G_{g,s}$ from the constituents valid on day $s$ and,
+for example, construct the equal-weight industry log-return series
+\begin{equation}
+r_{g,s}=\frac1{|\mathcal G_{g,s}|}
+\sum_{j\in\mathcal G_{g,s}}r_{j,s},
+\qquad |\mathcal G_{g,s}|>0.
+\end{equation}
+The series must use historical membership, rather than today's
+surviving constituents applied retroactively. If the classification
+taxonomy changes, preserve the point-in-time mapping used by the series.
+For a variable $z_i$ on a valid cross-sectional universe
+$\mathcal S_t$ with $N=|\mathcal S_t|\ge2$, define
+\begin{equation}
+\operatorname{PRank}(z_i;\mathcal S_t)
+=\frac{\operatorname{rank}_{\mathcal S_t}(z_i)-1}{N-1},
+\end{equation}
+using ascending average ranks for ties. Large percentile values
+indicate stronger observed momentum. Maintain minimum peer counts
+for industry rankings to avoid unstable small-group comparisons.
+
+\begingroup
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{longtable}{@{}p{25mm}p{43mm}p{48mm}p{39mm}@{}}
+\caption{Industry and cross-sectional momentum features (F61--F64).}
+\label{tab:market_industry_features}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endfirsthead
+\multicolumn{4}{l}{\small\itshape Table \thetable\ continued from previous page}\\
+\toprule
+\textbf{ID / Feature} &
+\textbf{Mathematical definition} &
+\textbf{Economic interpretation and predictive hypothesis} &
+\textbf{Source, units, processing and caveats}\\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\textbf{F61}\par Industry daily return
+&
+$\displaystyle r_{G(i,t),t}$
+&
+One-day return of the stock's industry peer group. Captures shared sector shocks and rotation beyond the broad benchmark.
+&
+I, U, D.\par Signed log-return mean.\par Use point-in-time taxonomy, membership and consistent weighting.
+\\
+\midrule
+\textbf{F62}\par 20-day industry excess momentum
+&
+$\displaystyle \sum_{j=0}^{19}\bigl(r_{G(i,t),t-j}-r_{M,t-j}\bigr)$
+&
+Industry trend in excess of CSI 300 momentum. May distinguish sector-wide leadership from firm-specific alpha.
+&
+I, U, R, B.\par Signed log-return difference.\par Industry return history must be point-in-time valid.
+\\
+\midrule
+\textbf{F63}\par Market momentum percentile
+&
+$\displaystyle \operatorname{PRank}\bigl(\operatorname{Mom}_{20}(i,t);\mathcal U_t^{(63)}\bigr)$
+&
+Rank of the stock's 20-day momentum against the eligible market. Measures broad relative strength across stocks.
+&
+U, D, R.\par $[0,1]$.\par Uses same-day eligible data; ranking is universe-dependent.
+\\
+\midrule
+\textbf{F64}\par Industry momentum percentile
+&
+$\displaystyle \operatorname{PRank}\bigl(\operatorname{Mom}_{20}(i,t);\mathcal G_{i,t}\bigr)$
+&
+Rank of the stock's 20-day momentum among its industry peers. Helps identify leaders within a sector.
+&
+I, U, D, R.\par $[0,1]$.\par $\mathcal G_{i,t}$ is valid same-industry peer set; require $N\ge2$.
+\\
+\end{longtable}
+\endgroup
+
+% ==========================================================
+% END OF F13--F64 FEATURE DICTIONARY
+% ==========================================================
+\begin{notebox}
+\noindent\textbf{Feature-vector verification.}
+The stock-specific block contains F01--F44 ($44$ features),
+including F01--F12 defined in the preceding subsection.
+The market/context block contains F45--F64 ($20$ features).
+The complete daily input therefore satisfies
+\[
+\bm{x}_{i,t}
+=\begin{bmatrix}
+\bm{x}_{i,t}^{\mathrm{stock}}\\
+\bm{x}_{i,t}^{\mathrm{market}}
+\end{bmatrix}\in\mathbb R^{64}.
+\]
+The definitions describe \emph{candidate} predictors.
+Predictive validity, independent information content and
+cross-sectional stability must be established out of sample.
+\end{notebox}
+
+\newpage
+\section{Statistical analysis of features}
+\subsection{Data splitting and feature availability}
+We split the data set as 
+\begin{itemize}
+    \item 2017-2022 Training set for model fitting and feature selection.
+    \item 2023-2024 Validation set for hyperparameter tuning and model selection.
+    \item 2025-2026 Test set for out-of-sample evaluation of predictive performance.
+\end{itemize}
+Due to the data availability, only 57 features are calculated, and non-equity data have been removed.
+
+
+\begin{figure}[htbp]
+    \centering
+    \begin{tikzpicture}[
+        x=1.65cm,
+        y=1cm,
+        font=\small,
+        >=Stealth
+    ]
+
+    % Dataset blocks
+    \draw[fill=trainblue!18, draw=trainblue, thick]
+        (0,0) rectangle (6,1.3);
+
+    \draw[fill=validorange!18, draw=validorange, thick]
+        (6,0) rectangle (8,1.3);
+
+    \draw[fill=testgreen!18, draw=testgreen, thick]
+        (8,0) rectangle (10,1.3);
+
+    % Calendar years
+    \foreach \i in {0,...,9}{
+        \pgfmathtruncatemacro{\yr}{2017+\i}
+        \node[above, font=\small] 
+            at (\i+0.5,1.5) {\yr};
+        \draw[gray] 
+            (\i+0.5,1.35) -- (\i+0.5,1.5);
+    }
+
+    % Dataset labels
+    \node[align=center] at (3,0.65) {
+        \textbf{Training Set}\\[3pt]
+        2017--2022 (60\%)
+    };
+
+    \node[align=center] at (7,0.65) {
+        \textbf{Validation Set}\\[3pt]
+        2023--2024 (20\%)
+    };
+
+    \node[align=center] at (9,0.65) {
+        \textbf{Test Set}\\[3pt]
+        2025--2026 (20\%)
+    };
+
+    % Vertical connectors
+    \foreach \x in {3,7,9}{
+        \draw[gray, thick] (\x,0) -- (\x,-0.35);
+    }
+
+    % Functional descriptions
+    \node[align=center, font=\footnotesize]
+        at (3,-0.85) {
+        Model fitting\\
+        Feature selection
+    };
+
+    \node[align=center, font=\footnotesize]
+        at (7,-0.85) {
+        Hyperparameter tuning\\
+        Model selection
+    };
+
+    \node[align=center, font=\footnotesize]
+        at (9,-0.85) {
+        Out-of-sample\\
+        Performance evaluation
+    };
+
+    % Chronological time axis
+    \draw[->, thick] (0,-1.55) -- (10.2,-1.55);
+
+    \node[below] at (5,-1.55) {
+        Chronological time
+    };
+
+    \end{tikzpicture}
+    \caption{Chronological partitioning of the dataset
+    into training, validation, and test sets.
+    Model fitting and feature selection are performed
+    exclusively on the training set, while the test set
+    is reserved for final out-of-sample evaluation.}
+    \label{fig:data_splitting}
+\end{figure}
+
+\newpage
+\subsection{Statistical metrics and notation}
+Here we adopt a consistent notation as $i$ indexes an eligible ordinary A-share stock, $t$ indexes an exchange trading session, and $f \in \{\mathrm{F01}, \dots, \mathrm{F63}\}$ indexes one of the 57 active features (46 stock-varying and 11 market-common).  
+
+\begin{itemize}
+    \item $x_{i,t,f}$ denotes the value of feature $f$ for stock $i$ observed at the close of session $t$.
+    \item $y_{i,t} = r_{i,t+1} = \ln\!\left(P_{i,t+1}/P_{i,t}\right)$ denotes the next-session corporate-action-adjusted log return, where $t+1$ is the immediately following market trading session (never a bridged multi-day gap after a suspension). 
+    \item $\mathcal{S}_{t,f} = \{i \in \mathcal{U}_t : x_{i,t,f} \text{ is finite and } y_{i,t} \text{ is finite}\}$ denotes the valid paired cross-section on day $t$, with size $N_{t,f} = \vert{}\mathcal{S}_{t,f}\vert{}$.   
+\end{itemize}
+
+
+
+\begin{table}[htbp]
+    \centering
+    \caption{Master Table of Statistical Metrics}
+    \label{tab:statistical_metrics}
+
+    \small
+    \renewcommand{\arraystretch}{1.5}
+    \setlength{\tabcolsep}{4pt}
+
+    \begin{tabularx}{\textwidth}{
+        @{}
+        c
+        L{0.22\textwidth}
+        L{0.19\textwidth}
+        L{0.12\textwidth}
+        Y
+        @{}
+    }
+        \toprule
+        \textbf{\#} &
+        \textbf{Metric} &
+        \textbf{Symbol} &
+        \textbf{Applies To} &
+        \textbf{Core Question Answered} \\
+        \midrule
+
+        1 &
+        Daily Cross-Sectional Pearson IC &
+        $\mathrm{IC}_{t,f}$ &
+        46 stock-varying &
+        Does feature $f$ linearly predict relative stock 
+        returns on day $t \to t+1$? \\
+
+        \addlinespace
+
+        2 &
+        Daily Cross-Sectional Spearman Rank IC &
+        $\mathrm{RankIC}_{t,f}$ &
+        46 stock-varying &
+        Does the ordering of feature $f$ monotonically 
+        predict the ordering of next-day returns, with 
+        reduced sensitivity to outliers? \\
+
+        \addlinespace
+
+        3 &
+        Mean IC, IC Volatility, ICIR \& Hit Rate &
+        $\overline{\mathrm{IC}}_f$,
+        $s_{\mathrm{IC},f}$,
+        $\mathrm{ICIR}_f$,
+        $p_f^+$ &
+        46 stock-varying &
+        How strong and consistent is the daily predictive 
+        signal across time? \\
+
+        \addlinespace
+
+        4 &
+        Newey--West (HAC) $t$-Statistic &
+        $t_{\mathrm{NW},f}$ &
+        46 stock-varying &
+        Is $\overline{\mathrm{IC}}_f \neq 0$ statistically 
+        significant after accounting for heteroskedasticity 
+        and serial dependence? \\
+
+        \addlinespace
+
+        5 &
+        Multiple-Testing Adjusted $p$-Values &
+        $p^{\mathrm{Holm}}_f$,
+        $p^{\mathrm{BH}}_f$ &
+        46 stock-varying &
+        Which features remain statistically significant 
+        after accounting for testing 46 candidates 
+        simultaneously? \\
+
+        \addlinespace
+
+        6 &
+        Quantile Portfolio Returns \& Spread &
+        $\bar{y}_{q,f}$,
+        $\bar{S}_f =$ 
+        $\bar{y}_{5,f}-\bar{y}_{1,f}$ &
+        46 stock-varying &
+        Is the relationship monotonic or U-shaped?
+        How large is the spread in bps/day, and does 
+        it originate from the long or short leg? \\
+
+        \addlinespace
+
+        7 &
+        Cross-Sectional Redundancy Matrix &
+        $\bar{\rho}_{f,g}$ &
+        46 stock-varying &
+        Which features carry overlapping cross-sectional 
+        information, indicating potential collinearity 
+        clusters? \\
+
+        \addlinespace
+
+        8 &
+        Market-State Time-Series Correlation \&
+        Regime-Conditional IC &
+        $\rho^{\mathrm{TS}}_m$,
+        $\Delta\overline{\mathrm{IC}}_{f\mid m}$ &
+        11 market-common &
+        Do market-level features predict aggregate 
+        market states or shift the predictive efficacy 
+        of stock-level signals across regimes? \\
+
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\newpage
+\subsection{Daily Cross-Sectional Pearson IC ($\mathrm{IC}_{t,f}$)}
+We roughly have $N\approx 5000$ stocks observered over $T\approx 1500$ trading sessions, and we want to know whether a feature $x_{i,t,f}$ has predictive power for next-day returns $y_{i,t}=r_{i,t+1}$.
+
+There are two ways to calculate the correlation:
+\begin{itemize}
+    \item \textbf{Time-series per stock}: fix stock $i$, and correlate $(x_{i,t,f}, y_{i,t})$ over $t = 1, \dots, T$.
+    \item \textbf{Cross-sectional per day}: fix date $t$, and correlate $(x_{i,t,f}, y_{i,t})$ across all stocks $i \in \mathcal{S}_{t,f}$.
+\end{itemize}
+Here we focus on the second approach, and the reasons will be explained later. 
+Formal DefinitionFor a fixed trading day $t$ and stock-varying feature $f$ with $N_{t,f} \ge 2$ valid pairs, define the cross-sectional means and population standard deviations:
+$$\bar{x}_{t,f} = \frac{1}{N_{t,f}}\sum_{i \in \mathcal{S}_{t,f}} x_{i,t,f}, \qquad \bar{y}_t = \frac{1}{N_{t,f}}\sum_{i \in \mathcal{S}_{t,f}} y_{i,t},$$$$\sigma_{x,t,f} = \sqrt{\frac{1}{N_{t,f}}\sum_{i \in \mathcal{S}_{t,f}} (x_{i,t,f} - \bar{x}_{t,f})^2}, \qquad \sigma_{y,t} = \sqrt{\frac{1}{N_{t,f}}\sum_{i \in \mathcal{S}_{t,f}} (y_{i,t} - \bar{y}_t)^2}.$$
+The daily cross-sectional Pearson Information Coefficient is:$$\mathrm{IC}_{t,f} = \frac{\frac{1}{N_{t,f}}\sum_{i \in \mathcal{S}_{t,f}} (x_{i,t,f} - \bar{x}_{t,f})(y_{i,t} - \bar{y}_t)}{\sigma_{x,t,f}\,\sigma_{y,t}} = \frac{\sum_{i \in \mathcal{S}_{t,f}} (x_{i,t,f} - \bar{x}_{t,f})(y_{i,t} - \bar{y}_t)}{\sqrt{\sum_{i \in \mathcal{S}_{t,f}} (x_{i,t,f} - \bar{x}_{t,f})^2}\sqrt{\sum_{i \in \mathcal{S}_{t,f}} (y_{i,t} - \bar{y}_t)^2}}.$$
+Note that the factor $1/N_{t,f}$ (or $1/(N_{t,f}-1)$) cancels identically between numerator and denominator.
+
+\subsection*{Cross-sectional correlation removes common market shocks}
+The stock's next-day return into a market-wide shock $M_{t+1}$ shared by all stocks and a stock-specific component $\varepsilon_{i,t+1}$:$$y_{i,t} = M_{t+1} + \varepsilon_{i,t+1}.$$
+Take the cross-sectional average on day $t$:$$\bar{y}_t = \frac{1}{N_{t,f}}\sum_{i \in \mathcal{S}_{t,f}} (M_{t+1} + \varepsilon_{i,t+1}) = M_{t+1} + \bar{\varepsilon}_{t+1}.$$
+Subtract the mean to form the centered return inside $\mathrm{IC}_{t,f}$:$$y_{i,t} - \bar{y}_t = (M_{t+1} + \varepsilon_{i,t+1}) - (M_{t+1} + \bar{\varepsilon}_{t+1}) = \varepsilon_{i,t+1} - \bar{\varepsilon}_{t+1}.$$
+The macro shock $M_{t+1}$ vanishes identically. In contrast, \textbf{a per-stock time-series correlation mixes $M_{t+1}$ across bull markets, crashes, and policy shocks}; because market variance typically dominates single-stock predictability, time-series correlations are noisy and non-stationary, we prefer the cross-sectional approach and whether a feature predicts relative stock returns on a given day.
+
+\subsection*{Exact algebraic link to a zero-cost factor portfolio return}
+Construct a dollar-neutral portfolio on day $t$ whose weight on stock $i$ is proportional to its cross-sectionally standardized feature value:$$w_{i,t} = \frac{1}{N_{t,f}}\frac{x_{i,t,f} - \bar{x}_{t,f}}{\sigma_{x,t,f}}.$$Verify two portfolio properties on paper:$$\sum_{i \in \mathcal{S}_{t,f}} w_{i,t} = 0 \quad (\text{dollar-neutral}), \qquad \sum_{i \in \mathcal{S}_{t,f}} w_{i,t}^2 = \frac{1}{N_{t,f}} \quad (\text{controlled leverage}).$$
+Now compute this portfolio's realized next-day return $R^{\mathrm{port}}_{t+1}$:$$R^{\mathrm{port}}_{t+1} = \sum_{i \in \mathcal{S}_{t,f}} w_{i,t}\, y_{i,t} = \sum_{i \in \mathcal{S}_{t,f}} w_{i,t}(y_{i,t} - \bar{y}_t) = \frac{1}{N_{t,f}}\sum_{i \in \mathcal{S}_{t,f}} \frac{(x_{i,t,f} - \bar{x}_{t,f})(y_{i,t} - \bar{y}_t)}{\sigma_{x,t,f}} = \sigma_{y,t} \cdot \mathrm{IC}_{t,f}.$$
+The second equality holds because $\sum_i w_{i,t}\bar{y}_t = \bar{y}_t \sum_i w_{i,t} = 0$. This identity is fundamental: realized active return equals cross-sectional return dispersion ($\sigma_{y,t}$, which is the feature F54!) multiplied by $\mathrm{IC}_{t,f}$.
+
+Hence, if we can improve model's predictive power (higher $\mathrm{IC}_{t,f}$), we can increase the expected return of a zero-cost factor portfolio, which is the basis long-short strategies.
+
+
+\subsection*{Regime-consistent estimation and statistical power}
+Each daily $\mathrm{IC}_{t,f}$ is estimated from $N_{t,f} \approx 5{,}000$ stocks sharing the exact same macroeconomic regime, producing a clean daily time series $\{\mathrm{IC}_{t,f}\}_{t=1}^T$ whose time variation reveals regime shifts—something a single time-series correlation per stock completely hides.
+
+
+\subsection{Daily Cross-Sectional Spearman Rank IC ($\mathrm{RankIC}_{t,f}$)}
+Pearson IC measures linear association on raw values. In A-share data, many features are heavily right-skewed or fat-tailed (for example, Amihud illiquidity F35, relative volume F26, or spread tails F32). A single micro-cap stock with an extreme Amihud ratio 50 standard deviations above the mean can dominate both $\sum (x_i - \bar{x})^2$ and $\sum (x_i - \bar{x})(y_i - \bar{y})$, flipping the sign of Pearson IC even when the remaining 3,999 stocks follow a clean monotonic pattern. Furthermore, a feature can have a strong nonlinear monotonic relationship (e.g., logarithmic or S-shaped) that Pearson IC understates.
+
+To address the outlier and nonlinearity issues, we can also use the rank correlation, which is the Pearson correlation of the ranks of the data.
+
+For fixed day $t$ and feature $f$, map every valid observation to its ascending average rank within $\mathcal{S}_{t,f}$:$$u_i = \mathrm{rank}_{\mathcal{S}_{t,f}}(x_{i,t,f}), \qquad v_i = \mathrm{rank}_{\mathcal{S}_{t,f}}(y_{i,t}),$$where tied values receive the arithmetic mean of the ranks they span. The \textbf{Spearman Rank IC} is defined as the Pearson correlation of the rank vectors:$$\mathrm{RankIC}_{t,f} = \frac{\sum_{i \in \mathcal{S}_{t,f}} (u_i - \bar{u})(v_i - \bar{v})}{\sqrt{\sum_{i \in \mathcal{S}_{t,f}} (u_i - \bar{u})^2}\sqrt{\sum_{i \in \mathcal{S}_{t,f}} (v_i - \bar{v})^2}}.$$
+When all values are distinct, both $\{u_i\}$ and $\{v_i\}$ are permutations of $\{1, 2, \dots, N\}$ (writing $N = N_{t,f}$). 
+
+Diagnostic pairing with Pearson IC: \textbf{Comparing $\mathrm{RankIC}$ against $\mathrm{Pearson\ IC}$} immediately tells you \textbf{whether raw features need winsorization or rank-Gaussianization} before entering linear regressions or neural networks.
+
+
+
+\subsection{Time-Series Summary Metrics: Mean IC, IC Volatility, ICIR, and Hit Rate}
+
+The daily $\mathrm{IC}_{t,f}$ and $\mathrm{RankIC}_{t,f}$ can form a time series of $\{c_t\}_{t=1}^{T_f}$. We consider two candidate features:
+
+\begin{itemize}
+\item Feature A has mean daily IC $= +0.02$ with daily standard deviation $= 0.04$.
+\item Feature B has mean daily IC $= +0.02$ with daily standard deviation $= 0.20$.
+\end{itemize}
+
+Recall that the long-short factor portfolio return is $R^{\mathrm{port}}_{t+1} = \sigma_{y,t} \cdot \mathrm{IC}_{t,f}$. Feature A has a much more stable IC, which means that the factor portfolio will have more consistent returns, while Feature B has a high volatility in IC, which means that the factor portfolio will have more erratic returns. Similar to Sharpe ratio, \textbf{we need summary statistics that capture both magnitude and consistency over time for the IC time series}.
+
+Across the $T_f$ discovery trading days where $c_t$ is defined:$$\overline{\mathrm{IC}}_f = \frac{1}{T_f}\sum_{t=1}^{T_f} c_t, \qquad s_{\mathrm{IC},f} = \sqrt{\frac{1}{T_f - 1}\sum_{t=1}^{T_f} \left(c_t - \overline{\mathrm{IC}}_f\right)^2},$$
+$$\mathrm{ICIR}_f = \frac{\overline{\mathrm{IC}}_f}{s_{\mathrm{IC},f}} \quad (\text{unannualized daily ICIR}), \qquad \mathrm{ICIR}^{\mathrm{ann}}_f = \sqrt{252}\,\mathrm{ICIR}_f,$$$$p_f^+ = \frac{1}{T_f}\sum_{t=1}^{T_f} \mathbf{1}\{c_t > 0\} \quad (\text{positive-IC hit rate}).$$
+
+Recall from IC that the daily zero-cost factor portfolio return is $R^{\mathrm{port}}_{t+1} = \sigma_{y,t}\, c_t$. If cross-sectional dispersion $\sigma_{y,t}$ is roughly constant ($\sigma_{y,t} \approx \bar{\sigma}_y$), then:$$\mathrm{Sharpe}_{\mathrm{daily}} = \frac{\overline{R^{\mathrm{port}}}}{\mathrm{SD}(R^{\mathrm{port}})} \approx \frac{\bar{\sigma}_y\,\overline{\mathrm{IC}}_f}{\bar{\sigma}_y\,s_{\mathrm{IC},f}} = \mathrm{ICIR}_f.$$
+Thus $\mathrm{ICIR}_f$ is the approximate daily Sharpe ratio (information ratio) of the standalone signal before transaction costs and portfolio constraints. The hit rate $p_f^+$ complements $\mathrm{ICIR}_f$ by checking whether a positive mean IC comes from steady day-to-day edge (e.g., $p_f^+ \approx 58\%$) or from a handful of crisis days skewing the average while $p_f^+ \approx 49\%$. Always state explicitly whether you report unannualized daily ICIR or annualized ICIR.
+
+
+\subsection{Statistical Inference: Why Pooled $t$-Stats Fail \& Newey-West (HAC) $t$-Statistic}
+
+Suppose Feature $f$ has $\overline{\mathrm{IC}}_f = +0.015$ over $T_f = 1{,}450$ days. Could that simply be random noise?
+We may want to test the null hypothesis $$H_0: \mathbb{E}[c_t] = 0.$$
+
+However, this fails due to two distinct dependence traps for the financial time series.
+
+\begin{itemize}
+    \item \textbf{Cross-sectional dependence}: Suppose someone pools all $N \times T \approx 6 \times 10^6$ stock-day observations into one regression and divides standard errors by $\sqrt{NT}$. Why is that mathematically invalid? Let $z_{i,t}$ be the contribution of stock $i$ on day $t$, with $\mathrm{Var}(z_{i,t}) = \sigma^2$ and average pairwise same-day correlation $\rho > 0$ (because stocks share common market and sector shocks). Compute the variance of the daily cross-sectional mean $\bar{z}_t = \frac{1}{N}\sum_{i=1}^N z_{i,t}$:$$\mathrm{Var}(\bar{z}_t) = \frac{1}{N^2}\left[\sum_{i=1}^N \mathrm{Var}(z_{i,t}) + \sum_{i \neq j} \mathrm{Cov}(z_{i,t}, z_{j,t})\right] = \frac{1}{N^2}\left[N\sigma^2 + N(N-1)\rho\sigma^2\right] = \frac{\sigma^2}{N}\bigl[1 + (N-1)\rho\bigr].$$
+    Even a tiny pairwise correlation $\rho = 0.05$ across $N = 4{,}000$ stocks inflates the true variance by $1 + 3999(0.05) \approx 201$, making naive pooled $t$-statistics overstated by a factor of $\sqrt{201} \approx 14.2$. Collapsing each day to a single number $c_t$ completely eliminates cross-sectional dependence from the inference step.
+
+    \item \textbf{Serial correlation across days}: Even after collapsing to $\{c_t\}_{t=1}^T$, daily ICs are often autocorrelated across consecutive days—for example, momentum or liquidity regimes persist for several days or weeks, causing $\mathrm{Cov}(c_t, c_{t-\ell}) \neq 0$.
+\end{itemize}
+
+In summary, the financial time series are both cross-sectionally and serially dependent, so naive pooled $t$-statistics are invalid. Instead, we use the Newey-West (HAC) $t$-statistic, which accounts for both forms of dependence.
+
+
+\input{sections/factor_ic_section.tex}
+
+\section{Abnormal Feature Cleaning and Preprocessing}
+\label{sec:abnormal_feature_cleaning}
+
+To remain consistent with the panel notation established earlier, let $i$ index an eligible ordinary A-share stock, $t \in \{1,\dots,T\}$ index an exchange trading session, and $f$ index one of the $57$ active features, partitioned into $46$ stock-varying features $\mathcal{F}_{\mathrm{stock}}$ and $11$ market-common features $\mathcal{F}_{\mathrm{mkt}} = \{\mathrm{F45}\text{--}\mathrm{F51},\,\mathrm{F53}\text{--}\mathrm{F56}\}$. Let $x_{i,t,f}$ denote the raw feature value observed at the close of session $t$, let $\mathcal{U}_{t,f} = \{i : x_{i,t,f}\text{ is finite}\}$ be the valid cross-section with size $N_{t,f} = |\mathcal{U}_{t,f}|$, and let
+\[
+y_{i,t}^{(H)} = \sum_{h=1}^{H} r_{i,t+h}
+\]
+denote the forward $H$-session cumulative corporate-action-adjusted log return ($H = 10$), partitioned strictly into Discovery (2017--2022, with an $H$-session split embargo), Validation (2023--2024), and Test (2025--2026).
+
+% =====================================================================
+\subsection{Raw Features Break Models}
+\emph{Problem}. Spearman Rank IC is invariant to monotonic rescaling and resistant to extreme values, which makes it ideal for factor screening. However, models do not train with Spearman Rank IC directly---linear models and neural networks typically minimize Mean Squared Error (MSE) or a penalized variant of it. Feeding raw financial features into those models triggers concrete mathematical failure modes.
+
+\subsubsection*{Quadratic Leverage in MSE and Linear Gradients}
+Consider a single-feature cross-sectional linear regression on day $t$, $\hat{y}_i = \beta_0 + \beta_1 x_i$, minimizing $\mathcal{L}(\beta) = \frac{1}{N}\sum_{i=1}^{N}(y_i - \hat{y}_i)^2$. Taking the gradient gives
+\[
+\frac{\partial \mathcal{L}}{\partial \beta_0} = -\frac{2}{N}\sum_{i=1}^{N}(y_i - \hat{y}_i),
+\qquad
+\frac{\partial \mathcal{L}}{\partial \beta_1} = -\frac{2}{N}\sum_{i=1}^{N}(y_i - \hat{y}_i)\,x_i.
+\]
+The closed-form OLS slope is
+\[
+\hat{\beta}_1
+= \frac{\sum_{i=1}^{N}(x_i - \bar{x})(y_i - \bar{y})}{\sum_{i=1}^{N}(x_i - \bar{x})^2}
+= \mathrm{IC}_t \cdot \frac{\sigma_y}{\sigma_x}.
+\]
+Notice the quadratic leverage in the denominator and the unbounded product in the numerator: a single stock with $x_i - \bar{x} = 30\sigma_x$ contributes $30^2 = 900$ times as much weight to the denominator as a typical $1\sigma_x$ stock.
+
+In multivariate regression $\hat{\mathbf{y}} = \mathbf{X}\hat{\boldsymbol{\beta}}$, the influence of observation $i$ on its own fitted value is governed by the diagonal of the hat matrix,
+\[
+h_{ii} = \mathbf{x}_i^{\top}\!\left(\mathbf{X}^{\top}\mathbf{X}\right)^{-1}\mathbf{x}_i \in [0, 1].
+\]
+One extreme row can pull the entire fitted hyperplane toward itself, degrading predictions for the remaining cross-section.
+
+\subsubsection*{Scale Bias Under Ridge ($L_2$) Regularization}
+Ridge regression minimizes the penalized objective
+\[
+\mathcal{L}_{\mathrm{Ridge}}(\boldsymbol{\beta})
+= \frac{1}{N}\sum_{i=1}^{N}\left(y_i - \sum_{f=1}^{p}\beta_f x_{i,f}\right)^2
++ \lambda\sum_{f=1}^{p}\beta_f^2.
+\]
+Suppose feature $A$ has magnitude $O(10^2)$ (e.g., raw Amihud illiquidity $\mathrm{F35}$) while feature $B$ has magnitude $O(10^{-2})$ (e.g., daily log return $\mathrm{F04}$ or quoted spread $\mathrm{F31}$). If both carry equal economic contributions ($\beta_A x_A \approx \beta_B x_B$), then
+\[
+|\beta_B| \approx 10^4|\beta_A|
+\implies
+\beta_B^2 \approx 10^8\,\beta_A^2.
+\]
+The $L_2$ penalty $\lambda\sum_f \beta_f^2$ therefore penalizes feature $B$ by a factor of $10^8$ more heavily than feature $A$ purely due to measurement units. Regularized linear models are not scale-invariant; all predictors must be brought onto a common scale before imposing $L_1$ or $L_2$ shrinkage.
+
+\subsubsection*{Temporal Instance Normalization Collapse in RAVEN}
+RAVEN ingests a look-back window of length $L = 120$ sessions per stock and applies channel-wise temporal instance normalization over $\{t-L+1,\dots,t\}$:
+\[
+\tilde{x}_{i,s,f} = \frac{x_{i,s,f} - \mu_{i,t,f}}{\sigma_{i,t,f} + \epsilon},
+\qquad
+\mu_{i,t,f} = \frac{1}{L}\sum_{u=t-L+1}^{t} x_{i,u,f},
+\qquad
+\sigma_{i,t,f} = \sqrt{\frac{1}{L}\sum_{u=t-L+1}^{t}\left(x_{i,u,f} - \mu_{i,t,f}\right)^2}.
+\]
+Suppose a stock exhibits $L - 1 = 119$ normal sessions near $0$ and a single spike session of magnitude $M \gg 1$. Direct computation yields
+\[
+\mu = \frac{M}{L},
+\qquad
+\sigma = \sqrt{\frac{1}{L}\left[\left(M - \frac{M}{L}\right)^2 + (L-1)\left(\frac{M}{L}\right)^2\right]}
+= \frac{M\sqrt{L-1}}{L}.
+\]
+Substituting $\mu$ and $\sigma$ into $\tilde{x}$ gives
+\[
+\tilde{x}_{\mathrm{spike}} = \sqrt{L-1} \approx 10.91,
+\qquad
+\tilde{x}_{\mathrm{normal}} = -\frac{1}{\sqrt{L-1}} \approx -0.092.
+\]
+All subtle variation across the $119$ normal sessions is divided by $\sigma \approx M/\sqrt{L}$, flattening the local temporal signal into near-constant noise. Heavy tails must therefore be bounded \emph{before} slicing $120$-day sequence tensors.
+
+\subsubsection*{Partial Invariance in Tree-Based Models (LightGBM)}
+Decision trees split via indicator rules $\mathbf{1}\{x_{i,t,f} \le c\}$, which are invariant to any strictly increasing \emph{global} transformation $g(\cdot)$ because $x_{i,t,f} \le c \iff g(x_{i,t,f}) \le g(c)$. Nevertheless, trees are not completely immune to raw-panel distortions:
+\begin{enumerate}
+    \item \textbf{Regime drift across dates:} A fixed threshold (e.g., $\mathrm{SD}_{20}(r) \le 0.03$) represents the upper tail in a low-volatility year and the lower tail in a crisis year unless features are cross-sectionally normalized per day.
+    \item \textbf{Histogram binning:} LightGBM quantizes continuous predictors into $B = 255$ bins prior to split search; extreme raw tails can waste bin resolution if unclipped.
+    \item \textbf{Target outliers:} Under squared-error (`l2') loss, leaf predictions equal the sample mean of $y$ in each leaf, so unclipped target outliers still distort split gains and leaf values.
+\end{enumerate}
+
+% =====================================================================
+\subsection{Heavy Tails, Skewness, and Robustness Theory}
+\emph{Problem}. A common heuristic for outlier removal is to compute the sample mean $\bar{x}$ and sample standard deviation $s$, then clip values outside $[\bar{x} - 3s,\,\bar{x} + 3s]$. On heavy-tailed equity features, this rule fails because extreme observations corrupt the very statistics used to detect them.
+
+\subsubsection*{Higher Moments: Skewness and Excess Kurtosis}
+For a cross-section $\{x_1,\dots,x_N\}$ with sample mean $\bar{x}$ and standard deviation $\sigma$,
+\[
+\mathrm{Skew}(x) = \frac{1}{N}\sum_{i=1}^{N}\left(\frac{x_i - \bar{x}}{\sigma}\right)^3,
+\qquad
+\mathrm{ExcessKurt}(x) = \frac{1}{N}\sum_{i=1}^{N}\left(\frac{x_i - \bar{x}}{\sigma}\right)^4 - 3.
+\]
+A Gaussian distribution satisfies $\mathrm{Skew} = 0$ and $\mathrm{ExcessKurt} = 0$. Non-negative financial ratios (such as $\mathrm{F26}$, $\mathrm{F27}$, $\mathrm{F31}$, $\mathrm{F32}$, and $\mathrm{F35}$) are bounded below by $0$ and unbounded above, producing severe positive skewness and excess kurtosis in the hundreds or thousands.
+
+\subsubsection*{Breakdown Point and the Masking Effect}
+The finite-sample \emph{breakdown point} $\epsilon^*(T)$ of an estimator $T$ is the smallest fraction of observations that, when perturbed arbitrarily toward $\pm\infty$, can drive $T$ to $\pm\infty$. Moving a single stock out of $N$ sends both $\bar{x}$ and $s$ to infinity:
+\[
+\epsilon^*(\bar{x}) = \frac{1}{N} \to 0,
+\qquad
+\epsilon^*(s) = \frac{1}{N} \to 0.
+\]
+Consequently, one or two extreme observations inflate $s$ so sharply that moderate genuine outliers (e.g., $+10\sigma_{\mathrm{true}}$) fall inside $\bar{x} \pm 3s$ and escape detection---a phenomenon known as the \emph{masking effect}.
+
+\subsubsection*{Median, MAD, and the Normal Consistency Constant}
+Replacing $(\bar{x}, s)$ with the sample median and Median Absolute Deviation (MAD) achieves the maximum possible breakdown point $\epsilon^* = 50\%$:
+\[
+m = \operatorname{median}(x_1,\dots,x_N),
+\qquad
+\mathrm{MAD} = \operatorname{median}\!\left(|x_1 - m|,\dots,|x_N - m|\right).
+\]
+To make MAD a consistent estimator of $\sigma$ under normality, let $X \sim \mathcal{N}(\mu,\sigma^2)$ and seek $c > 0$ such that $\hat{\sigma}_{\mathrm{MAD}} = c\cdot\mathrm{MAD} = \sigma$ in population. By symmetry, $m = \mu$, and by definition of the median,
+\[
+\mathbb{P}\!\left(|X - \mu| \le \mathrm{MAD}\right) = \frac{1}{2}.
+\]
+Standardizing $Z = (X - \mu)/\sigma \sim \mathcal{N}(0,1)$ and using $\Phi(-a) = 1 - \Phi(a)$ yields
+\[
+\Phi\!\left(\frac{\mathrm{MAD}}{\sigma}\right) - \Phi\!\left(-\frac{\mathrm{MAD}}{\sigma}\right) = \frac{1}{2}
+\iff
+2\Phi\!\left(\frac{\mathrm{MAD}}{\sigma}\right) - 1 = \frac{1}{2}
+\iff
+\Phi\!\left(\frac{\mathrm{MAD}}{\sigma}\right) = 0.75.
+\]
+Inverting the standard normal CDF $\Phi$ gives
+\[
+\frac{\mathrm{MAD}}{\sigma} = \Phi^{-1}(0.75) \approx 0.67449
+\implies
+\hat{\sigma}_{\mathrm{MAD}} = \frac{1}{\Phi^{-1}(0.75)}\,\mathrm{MAD} \approx 1.4826\,\mathrm{MAD}.
+\]
+
+% =====================================================================
+\subsection{Outlier Taxonomy and Winsorization}
+\emph{Problem}. An extreme numerical value does not automatically specify the appropriate remedy. In an A-share equity panel, extremes arise from distinct mechanisms that must be separated before applying numerical clipping, and naive row deletion destroys multi-factor panel coverage.
+
+\subsubsection*{Three-Way Outlier Taxonomy in A-Share Panels}
+\begin{enumerate}
+    \item \textbf{Data errors and corporate-action bugs:} Unadjusted splits/dividends, bad tick prints, or corrupted denominators. These must be corrected at the source or set to \texttt{NaN}, never winsorized into artificial top-ranked signals.
+    \item \textbf{Untradable market-structure artifacts:} Consecutive one-word $+10\%$ IPO limit-up streaks ($O = H = L = C$), limit-locked closes, and post-suspension reopening jumps. Although historically real, they are non-executable for an enhanced index fund and can flip linear Pearson IC signs (as observed in $\mathrm{F01}$--$\mathrm{F04}$). These require explicit tradability and listing-age masks.
+    \item \textbf{Genuine heavy-tailed economic extremes:} Truly illiquid small-caps or extreme short-term movers. Their ordinal position is informative and should be retained while bounding numerical leverage via winsorization and skew compression.
+\end{enumerate}
+
+\subsubsection*{Winsorization versus Trimming}
+Given bounds $[L, U]$, \emph{trimming} deletes rows outside $[L, U]$, whereas \emph{winsorization} clamps them onto the boundary:
+\[
+x_i^{\mathrm{win}} = \min\!\bigl(\max(x_i, L),\, U\bigr)
+=
+\begin{cases}
+L, & x_i < L, \\
+x_i, & L \le x_i \le U, \\
+U, & x_i > U.
+\end{cases}
+\]
+Trimming suffers from a multi-factor curse of dimensionality: deleting just $q = 0.5\%$ from each tail ($1\%$ total per feature) across $p = 46$ roughly independent stock-varying features leaves only
+\[
+(1 - 0.01)^{46} \approx 0.630
+\]
+of the cross-section intact ($37\%$ of tradable stocks discarded), introducing systematic selection bias against volatile or small-cap names. Winsorization preserves every tradable row and maintains relative rank order while capping MSE gradient leverage.
+
+\subsubsection*{Forms of Winsorization and the Zero-MAD Safeguard}
+Table~\ref{tab:winsorization_methods} summarizes the three standard daily cross-sectional bounding rules. For heavily right-skewed positive features (e.g., $\mathrm{F35}$), apply $\log(1+x)$ \emph{before} MAD clipping so that symmetric MAD bounds do not over-clip the upper tail. Whenever more than $50\%$ of stocks share an identical value (e.g., discrete or zero-inflated indicators), $\mathrm{MAD}_t = 0$ collapses $L_t = U_t = m_t$; implementations must fall back to quantile clipping whenever $\mathrm{MAD}_t < \varepsilon$ (e.g., $\varepsilon = 10^{-12}$).
+
+\begin{table}[htbp]
+    \centering
+    \caption{Comparison of daily cross-sectional winsorization rules.}
+    \label{tab:winsorization_methods}
+    \small
+    \renewcommand{\arraystretch}{1.25}
+    \begin{tabularx}{\textwidth}{@{} l L{0.27\textwidth} X X @{}}
+        \toprule
+        \textbf{Method} & \textbf{Daily Bounds / Formula} & \textbf{Strengths} & \textbf{Caveats / Safeguards} \\
+        \midrule
+        Quantile clip &
+        $L_t = Q_q(x_{\cdot,t})$, $U_t = Q_{1-q}(x_{\cdot,t})$ (e.g., $q \in \{0.005, 0.01\}$) &
+        Always well-defined; works on skewed or discrete features. &
+        Rigidly clips $2q$ of stocks every day even when no true outliers exist. \\
+        \addlinespace
+        MAD clip &
+        $L_t, U_t = m_t \mp k\,\hat{\sigma}_{\mathrm{MAD},t}$ ($k \in [3,5]$) &
+        Adaptive ($50\%$ breakdown point): clips nothing on calm days and caps fat tails aggressively. &
+        Degenerates when $\mathrm{MAD}_t = 0$ ($>50\%$ ties); requires quantile fallback when $\mathrm{MAD}_t < \varepsilon$. \\
+        \addlinespace
+        Soft bounding &
+        $m_t + c\hat{\sigma}_{\mathrm{MAD},t}\tanh\!\bigl(\frac{x_i - m_t}{c\hat{\sigma}_{\mathrm{MAD},t}}\bigr)$ &
+        Strictly increasing (preserves exact tail ordering); smooth derivative for neural networks. &
+        Compresses mid-tail points ($|z| \approx 2\text{--}3$); less directly interpretable in raw units. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+% =====================================================================
+\subsection{Distribution-Shaping Transformations}
+\emph{Problem}. Winsorization bounds only the extreme $1\%\text{--}2\%$ tails. If the remaining bulk of a feature remains severely skewed, linear regressions and neural networks still allocate disproportionate capacity to the stretched tail. Distribution-shaping transformations regularize the body of the cross-section.
+
+\subsubsection*{Skew-Compressing Element-Wise Maps}
+For non-negative, right-skewed ratios ($x \ge 0$, such as $\mathrm{F26}$, $\mathrm{F27}$, $\mathrm{F31}$, $\mathrm{F32}$, $\mathrm{F34}$--$\mathrm{F36}$), apply
+\[
+g(x) = \log(1 + x),
+\]
+which converts multiplicative shocks into additive shifts while remaining finite at $x = 0$. For heavy-tailed signed variables ($x \in \mathbb{R}$), use the signed logarithm or inverse hyperbolic sine:
+\[
+g_{\mathrm{slog}}(x) = \operatorname{sgn}(x)\log\!\left(1 + \frac{|x|}{\alpha}\right),
+\qquad
+g_{\mathrm{arsinh}}(x) = \operatorname{arsinh}\!\left(\frac{x}{\alpha}\right)
+= \log\!\left(\frac{x}{\alpha} + \sqrt{\left(\frac{x}{\alpha}\right)^2 + 1}\right),
+\]
+both of which behave linearly near $0$ and logarithmically in the tails, with $\operatorname{arsinh}$ being smooth ($C^{\infty}$) at the origin.
+
+\subsubsection*{Cross-Sectional Z-Score Standardization}
+After skew compression and winsorization on day $t$, cross-sectional standardization yields zero mean and unit variance:
+\[
+z_{i,t,f} = \frac{x_{i,t,f}^{\mathrm{win}} - \bar{x}_{t,f}^{\mathrm{win}}}{s_{t,f}^{\mathrm{win}} + \epsilon}.
+\]
+Z-scoring preserves relative metric distances within $[L_t, U_t]$, but remains sensitive to residual skewness inside the clipped bulk.
+
+\subsubsection*{Cross-Sectional Uniform Percentile Rank}
+Mapping valid observations on day $t$ to average ranks $r_{i,t,f} = \mathrm{rank}_{\mathcal{U}_{t,f}}(x_{i,t,f})$ defines the centered percentile rank
+\[
+u_{i,t,f} = \frac{r_{i,t,f} - 0.5}{N_{t,f}} \in (0, 1),
+\qquad
+\tilde{u}_{i,t,f} = 2u_{i,t,f} - 1 \in (-1, 1).
+\]
+Uniform ranking completely eliminates skewness and outliers and gives every feature identical bounded support, at the cost of discarding cardinal spacing between adjacent ranks.
+
+\subsubsection*{Cross-Sectional Rank-Gaussianization}
+To avoid the hard boundary walls of uniform ranks on $(0,1)$ while preserving exact outlier immunity and unit scale for $L_2$-penalized linear models, apply the inverse standard normal CDF $\Phi^{-1}$ (van der Waerden / Blom normal scores):
+\[
+z_{i,t,f}^{\mathrm{Gauss}}
+= \Phi^{-1}\!\left(\frac{r_{i,t,f} - c}{N_{t,f} + 1 - 2c}\right),
+\]
+where typical offsets are $c = 0.5$ (midpoint), $c = 0$ (van der Waerden), or $c = 3/8$ (Blom). One must never substitute $(r - 1)/(N - 1)$ into $\Phi^{-1}$, because the endpoints map to $\Phi^{-1}(0) = -\infty$ and $\Phi^{-1}(1) = +\infty$. With $c = 0.5$ and $N \approx 5{,}000$, outputs stay cleanly bounded near $\pm 3.7$, follow an exact $\mathcal{N}(0,1)$ marginal distribution every day, and align linear MSE regression closely with Spearman Rank IC.
+
+% =====================================================================
+\subsection{Panel Geometry and Leakage-Free Pipeline Order}
+\emph{Problem}. A financial feature panel is two-dimensional ($N\text{ stocks} \times T\text{ dates}$). Applying standard i.i.d.\ tabular scaling across the wrong axis causes either division by zero or temporal look-ahead leakage, and applying preprocessing steps out of order reintroduces masking and imputation bias.
+
+\subsubsection*{Cross-Sectional versus Temporal Normalization Axes}
+The two feature blocks require strictly different normalization axes:
+\begin{itemize}
+    \item \textbf{46 stock-varying features ($\mathcal{F}_{\mathrm{stock}}$):} Normalize \emph{cross-sectionally} per trading day $t$ across valid stocks $i \in \mathcal{U}_{t,f}$. Because only information available at the close of day $t$ is used, cross-sectional clipping and scaling introduce zero look-ahead leakage across 2023--2026 while removing multi-year regime drift.
+    \item \textbf{11 market-common features ($\mathcal{F}_{\mathrm{mkt}}$):} Within day $t$, all stocks share the same scalar value, so cross-sectional variance is identically $0$ ($0/0$). Instead, fit temporal clipping bounds and $(\mu_f^{\mathrm{train}}, \sigma_f^{\mathrm{train}})$ strictly on the 2017--2022 training dates and freeze those parameters for validation and test. Inside RAVEN, disable (or ablate) $120$-day temporal instance normalization on these $11$ already-standardized channels so that long-horizon macro regime levels (e.g., crisis vs.\ calm volatility in $\mathrm{F48}$) are not subtracted out.
+\end{itemize}
+
+\subsubsection*{Canonical Order of Operations}
+Preprocessing operators do not commute. On each day $t$, transformations must be applied in the canonical sequence
+\[
+\text{Raw } x_{i,t,f}
+\;\xrightarrow{\;1\;}\;
+\text{Skew Map}
+\;\xrightarrow{\;2\;}\;
+\text{Winsorize}
+\;\xrightarrow{\;3\;}\;
+\text{Scale (Z-score / Gauss-Rank)}
+\;\xrightarrow{\;4\;}\;
+\text{Impute \texttt{NaN}}.
+\]
+Reversing any adjacent pair breaks the statistics: (1) logging before MAD clipping symmetrizes right-skewed ratios so symmetric bounds clip fairly; (2) clipping before Z-scoring prevents unclipped outliers from inflating $(\bar{x}, s)$ via the masking effect; and (3) scaling strictly over $\mathcal{U}_{t,f}$ \emph{before} imputing missing entries to $0.0$ ensures that sparse conditional features (such as $\mathrm{F36}$) do not distort the cross-sectional mean and variance of valid stocks while still placing missing entries at the cross-sectional neutral point (optionally paired with a binary missingness indicator).
+
+% =====================================================================
+\subsection{Target Engineering and Loss--IC Alignment}
+\emph{Problem}. Even strictly bounded features with zero feature outliers (such as the percentile rank $\mathrm{F63} \in [0,1]$) experience severe Pearson IC collapse relative to Rank IC. This demonstrates that extreme values and common market shocks in the forward target $y_{i,t}^{(H)}$ alone distort squared-error training.
+
+\subsubsection*{Daily Cross-Sectional MSE Decomposition}
+Fix a day $t$ and drop subscripts $t$ and $(H)$. Let $\bar{y}$ and $\bar{\hat{y}}$ denote the cross-sectional means of realized and predicted returns. Writing $y_i - \hat{y}_i = \bigl[(y_i - \bar{y}) - (\hat{y}_i - \bar{\hat{y}})\bigr] + (\bar{y} - \bar{\hat{y}})$, squaring, and averaging across $i = 1,\dots,N$ yields
+\[
+\frac{1}{N}\sum_{i=1}^{N}(y_i - \hat{y}_i)^2
+= \underbrace{(\bar{y} - \bar{\hat{y}})^2}_{\text{Market-timing error}}
++ \underbrace{\frac{1}{N}\sum_{i=1}^{N}\Bigl[(y_i - \bar{y}) - (\hat{y}_i - \bar{\hat{y}})\Bigr]^2}_{\text{Cross-sectional stock-selection error}},
+\]
+where the cross-term vanishes identically because $\sum_{i=1}^{N}\bigl[(y_i - \bar{y}) - (\hat{y}_i - \bar{\hat{y}})\bigr] = 0$. Over $H = 10$ sessions, unpredictable market-wide swings in $\bar{y}_t$ dominate raw MSE gradients. Training on cross-sectionally demeaned excess returns $y_{i,t}^{\mathrm{ex}} = y_{i,t}^{(H)} - \bar{y}_t^{(H)}$ removes the macro shock and focuses gradient capacity on stock selection.
+
+\subsubsection*{Equivalence Between Standardized MSE and Pearson IC}
+Let $\tilde{y}_i = (y_i - \bar{y})/\sigma_y$ be the cross-sectionally standardized training target ($\frac{1}{N}\sum \tilde{y}_i = 0$, $\frac{1}{N}\sum \tilde{y}_i^2 = 1$), and suppose a model outputs standardized cross-sectional scores $\hat{s}_i$ ($\frac{1}{N}\sum \hat{s}_i = 0$, $\frac{1}{N}\sum \hat{s}_i^2 = 1$). Expanding the daily MSE gives
+\[
+\mathrm{MSE}_t(\tilde{y}, \hat{s})
+= \frac{1}{N}\sum_{i=1}^{N}(\tilde{y}_i - \hat{s}_i)^2
+= \frac{1}{N}\sum_{i=1}^{N}\tilde{y}_i^2
++ \frac{1}{N}\sum_{i=1}^{N}\hat{s}_i^2
+- \frac{2}{N}\sum_{i=1}^{N}\tilde{y}_i \hat{s}_i
+= 2\Bigl(1 - \mathrm{IC}_t(\hat{s}, \tilde{y})\Bigr).
+\]
+Thus, minimizing MSE against cross-sectionally standardized (or clipped-and-standardized) targets is mathematically equivalent to maximizing daily cross-sectional Pearson IC while weighting every training date equally.
+
+\subsubsection*{Asymmetric Rule: Training versus Evaluation Targets}
+Target demeaning and winsorization are strictly \emph{training-time optimization devices}. During training (2017--2022), cross-sectionally demeaning and MAD-clipping (or Z-scoring) $y_{i,t}^{(10)}$ prevents extreme IPO streaks or post-suspension jumps from hijacking gradients. During validation (2023--2024) and test (2025--2026) evaluation, $y_{\mathrm{true}}^{(10)}$ must remain completely raw and unclipped so that reported Rank IC, Pearson IC, and backtest PnL reflect true realized returns.
+
+% =====================================================================
+\subsection{Model-Specific Preprocessing Blueprint}
+\emph{Problem}. Because Ridge regression, LightGBM, and RAVEN possess different mathematical invariances, no single pre-transformed dataset is optimal for all three. The master feature store (\texttt{features\_all.parquet}) must therefore remain raw and immutable, with model-specific transforms applied dynamically in the dataset pipeline as summarized in Table~\ref{tab:model_preprocessing_blueprint}.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Model-specific preprocessing blueprint derived from the immutable raw panel.}
+    \label{tab:model_preprocessing_blueprint}
+    \small
+    \renewcommand{\arraystretch}{1.25}
+    \begin{tabularx}{\textwidth}{@{} L{0.18\textwidth} X X X @{}}
+        \toprule
+        \textbf{Stage} & \textbf{Ridge (Linear)} & \textbf{LightGBM (GBDT)} & \textbf{RAVEN ($120 \times 57$ Seq.)} \\
+        \midrule
+        Skew map (positive heavy tails) &
+        $\log(1+x)$ or directly into Gauss-Rank &
+        Optional (monotonic split invariance) &
+        $\log(1+x)$ prior to clipping \\
+        \addlinespace
+        46 stock-varying ($\mathcal{F}_{\mathrm{stock}}$) &
+        Cross-sectional Rank-Gaussianization $\Phi^{-1}$ (equalizes $L_2$ scale; tracks Rank IC) &
+        Raw or cross-sectional MAD ($k=5$) clipped (or CS percentile rank for regime stability) &
+        Cross-sectional MAD ($k=5$) clipped + CS Z-score before slicing $120$-day windows \\
+        \addlinespace
+        11 market-common ($\mathcal{F}_{\mathrm{mkt}}$) &
+        Train-fitted temporal Z-score (interacted or omitted in pure linear baseline) &
+        Raw or train-fitted temporal Z-score (learns regime splits natively) &
+        Train-fitted temporal clip + Z-score (exclude from $120$-day instance norm) \\
+        \addlinespace
+        Missing values (\texttt{NaN}) &
+        Impute to $0.0$ \emph{after} scaling + missingness flag for sparse features (e.g., $\mathrm{F36}$) &
+        Leave native \texttt{NaN} (optimal branch learned automatically) &
+        Impute stock channels to $0.0$ after scaling + binary \texttt{is\_trading} channel on exchange calendar \\
+        \addlinespace
+        Training target ($y_{\mathrm{train}}^{(10)}$) &
+        CS demeaned + MAD-clipped (or CS Z-scored) &
+        CS demeaned + light clip (or Huber loss) &
+        CS demeaned + MAD-clipped / CS Z-scored \\
+        \addlinespace
+        Eval target ($y_{\mathrm{val/test}}^{(10)}$) &
+        Raw, unclipped $y^{(10)}$ &
+        Raw, unclipped $y^{(10)}$ &
+        Raw, unclipped $y^{(10)}$ \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+
+
+
+\end{document}
