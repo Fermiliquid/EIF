@@ -136,7 +136,7 @@ def get_split_mask(
     """Return boolean row mask for a given split ('train', 'val', or 'test')."""
     mask = (df["split"] == split_name).to_numpy(dtype=bool)
     if eligible_only:
-        mask &= df["is_eligible_sample"].to_numpy(dtype=bool)
+        mask = mask & df["is_eligible_sample"].to_numpy(dtype=bool)
     return mask
 
 
