@@ -242,9 +242,9 @@ def compute_daily_ic(
         y_all = day[target_col].to_numpy(dtype=np.float64, copy=False)
         y_ok = np.isfinite(y_all)
 
-        # Peason for n features at fixed day
+        # Pearson for n features at fixed day
         p_vals = np.full(n_features, np.nan, dtype=np.float64)
-        # rank Peason for n features at fixed day
+        # rank Pearson for n features at fixed day
         r_vals = np.full(n_features, np.nan, dtype=np.float64)
         # count how many stock in that day for each feature
         c_vals = np.zeros(n_features, dtype=np.int32)    
