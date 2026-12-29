@@ -17,9 +17,9 @@ OUTPUT = ROOT / "artifacts/models/ridge_v1.joblib"
 
 
 # ALPHAS = (0.001, 0.01, 0.1, 1.0)
-ALPHAS = np.geomspace(1, 100, 30)
+ALPHAS = np.r_[0.0, np.geomspace(1e-4, 2, 100)]
 
-RANK_IC_TOL = 0.05
+DELTA = 0.015   # Rank icir > max_rank_icir * (1-delta)
 
 def main():
     start = perf_counter()
@@ -37,7 +37,7 @@ def main():
     val = df.loc[eligible & (df["split"] == "val")]
 
     X_train = train[features].to_numpy()    # (T * U_t) * 46
-    # y_train is ALREADY demeaned
+    # y_train is ALREADY demeaned before MAD clipping
     y_train = train["y_train"].to_numpy()   # (T * U_t)
     dates = train["date"].to_numpy()
 
@@ -89,26 +89,28 @@ def main():
         tqdm.write(
             f"alpha={alpha:.4g}  "
             f"IC={mean_ic:.4f}  ICIR={icir:.4f}  "
-            f"RankIC={mean_rank_ic:.4f}  RankICIR={rank_icir:.4f}"
+            f"RankIC={mean_rank_ic:.4f}  RankICIR={rank_icir:.4f}   "
             f"CS_MSE={cs_mse:.8f}"
         )
 
-        if np.isfinite(mean_rank_ic) and np.isfinite(cs_mse):
-            candidates.append((alpha, mean_rank_ic, cs_mse, model))
+        if np.isfinite(mean_rank_ic) and np.isfinite(rank_icir):
+            candidates.append((alpha, mean_rank_ic, rank_icir, model))
 
-        if not candidates:
-            raise RuntimeError("No valid Ridge candidate obtained")
+    if not candidates:
+        raise RuntimeError("No valid Ridge candidate obtained")
 
-        max_rank_ic = max(c[1] for c in candidates)
+    max_rank_icir = max(c[2] for c in candidates)
 
-        accepted = [
-            c for c in candidates
-            if c[1] >= max_rank_ic - RANK_IC_TOL
-        ]
+    threshold = max_rank_icir * (1 - DELTA)
 
-        best_alpha, best_score, best_mse, best_model = min(
-            accepted, key=lambda c: c[2]
-        )
+    accepted = [
+        c for c in candidates
+        if c[2] >= threshold
+    ]
+
+    best_alpha, best_rank_ic, best_rank_icir, best_model = max(
+        accepted, key=lambda c: c[1]
+    )
 
     # 4. Save the fitted model and feature order. 
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
@@ -120,16 +122,20 @@ def main():
         }, 
         OUTPUT,
     )
-
-    print(f"Maximum validation RankIC: {max_rank_ic:.4f}")
-    print(f"Selected validation CS_MSE: {best_mse:.8f}")
+    print(f"Relative tolerance: {DELTA:.2%}")
+    print(f"Best alpha: {best_alpha:.4g}")
+    print(f"Selected RankIC: {best_rank_ic:.4f}")
+    print(f"Selected RankICIR: {best_rank_icir:.4f}")
+    print(f"Maximum RankICIR: {max_rank_icir:.4f}")
+    print(f"RankICIR threshold: {threshold:.4f}")
+    print(f"Accepted candidates: {len(accepted)}/{len(candidates)}")
+    print(f"Saved: {OUTPUT}")
 
     elapsed = perf_counter() - start 
     print(f"Total runtime: {elapsed:.2f}s")
 
 
 if __name__ == "__main__":
-
     main()
 
 

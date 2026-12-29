@@ -1,7 +1,7 @@
 """Daily-balanced Ridge regression."""
 
 import numpy as np 
-from sklearn.linear_model import Ridge
+from sklearn.linear_model import Ridge, LinearRegression
 
 
 
@@ -13,15 +13,20 @@ def fit_ridge(X, y, dates, alpha):
     # _[day_idx] recover the original dates
     # counts[day_idx] -> T * U_t, while same day has same weight across different stocks
     _, day_idx, counts = np.unique(
-        dates, return_inverse=True, return_counts=True 
+        dates, 
+        return_inverse=True, 
+        return_counts=True 
     )
 
     # counts = the number of stocks at each day, list -> T
     # len(counts) = T, total timeline
     # the weights needs to be expanded to U_t
     weights = 1.0 / (len(counts) * counts[day_idx])
+    if alpha == 0:
+        model = LinearRegression(fit_intercept=True)
+    else:
+        model = Ridge(alpha=alpha)      
 
-    model = Ridge(alpha=alpha)      # initialization
     model.fit(X, y, sample_weight=weights)
 
     return model 
